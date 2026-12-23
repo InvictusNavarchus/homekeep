@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { acquireLock, AlreadyRunning } from "../src/lock.ts";
+import { AlreadyRunning, acquireLock } from "../src/lock.ts";
 
 test("terminal group SIGINT retains lock until cleanup ends", async () => {
   const state = await mkdtemp(join(tmpdir(), "homekeep-signal-"));

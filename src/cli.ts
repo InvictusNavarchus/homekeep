@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 import { cac } from "cac";
+import { version } from "../package.json";
 import { archive } from "./archive.ts";
 import { backup } from "./backup.ts";
 import { configSchema, loadPlan, locations } from "./config.ts";
 import { AlreadyRunning } from "./lock.ts";
 import { filters } from "./rclone.ts";
 import { installService } from "./service.ts";
-import { version } from "../package.json";
 
 type CommandOptions = {
   config?: string;

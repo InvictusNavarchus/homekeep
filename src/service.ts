@@ -8,8 +8,8 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { locations } from "./config.ts";
 
 // systemd uses C-style quoting and expands percent specifiers even inside quotes.

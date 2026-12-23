@@ -3,8 +3,8 @@ import {
   chmod,
   mkdir,
   mkdtemp,
-  readFile,
   readdir,
+  readFile,
   rm,
   stat,
   symlink,
@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { configSchema, loadPlan } from "../src/config.ts";
-import { acquireLock, AlreadyRunning } from "../src/lock.ts";
+import { AlreadyRunning, acquireLock } from "../src/lock.ts";
 import { pruneLogs } from "../src/log.ts";
 
 const roots: string[] = [];

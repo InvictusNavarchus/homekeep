@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(
