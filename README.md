@@ -129,6 +129,8 @@ bun run test
 
 Biome checks formatting, lint rules, and import order. Use `bun run lint .` for lint diagnostics alone. The `format` and `check:fix` scripts apply changes to files.
 
+Lefthook installs the pre-commit hook when dependencies are installed in a Git checkout. The hook runs type checking, formats and organizes imports in staged files, stages the resulting fixes, and checks for remaining lint errors. Run `bunx lefthook install` to reinstall the hook if needed.
+
 Tests require rclone and flock. They use temporary home directories, local destinations, and controlled subprocesses; they do not access Google Drive. Type checking is separate from Bun's TypeScript execution.
 
 The initial implementation follows [the design](docs/design.md).
