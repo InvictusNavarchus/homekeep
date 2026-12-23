@@ -8,7 +8,7 @@ Homekeep backs up selected files and directories beneath the user's home directo
 
 The first implementation supports rclone and Google Drive through an existing rclone remote. It uses `rclone copy`: new and changed files are copied, identical files are skipped, and destination files absent from the source are retained. Changed source files can replace destination copies. Renames can leave the old remote name behind.
 
-Version history is outside this tool's scope. The user already uses Git, chezmoi, and Google Docs/Sheets history where needed. Homekeep does not add snapshots, version retention, remote deletion, or a restore interface.
+Version history is outside this tool's scope. The user already uses Git, chezmoi, and Google Docs/Sheets history where needed. Homekeep does not add snapshots, version retention, remote deletion, or a restore interface. The archive command moves files within the remote but never deletes their only remote copy.
 
 Rsync support is deferred. Scheduling is designed here but should be enabled only after manual execution is verified. The tool must remain useful without systemd.
 
@@ -117,6 +117,7 @@ Proposed commands:
 homekeep plan                 Show resolved configuration and path mappings
 homekeep backup --dry-run     Ask rclone to preview work without remote mutation
 homekeep backup               Perform one backup and exit
+homekeep archive              Move sorted files to the archive, then delete them locally
 ```
 
 Support `--config <path>` and standard cac help/version flags. `plan` is a local inspection, not a claim that the destination is reachable or that every file is readable. A dry run can access the remote and create a local run log; it does not copy files to the destination.
@@ -139,6 +140,17 @@ Use a process-held lock shared by manual and scheduled invocations. Acquire it b
 Preserve failure semantics: rclone failure must produce a nonzero Homekeep exit status, including partial transfers. Report cancellation separately and terminate/reap the rclone child before normal cleanup. A hard crash may leave no final log summary; its absence is not success.
 
 Rclone owns transfer retries. Do not introduce an unbounded application retry loop.
+
+## Archiving
+
+Large recordings are backed up before the user has organized them, and are later deleted locally to free space. `rclone copy` cannot follow a rename, `--track-renames` only works with `sync`, and `sync` would propagate those local deletions. Organizing therefore happens once, when a file leaves the machine.
+
+- Use a dedicated source folder instead of detecting renames across the backup. The command deletes local files, so placing a file there must be an explicit decision.
+- Keep the archive outside the backup destination. A backup replaces files by path, so a reused local name could overwrite the only copy of an archived file.
+- Match by size and MD5, not name. rclone reads stored checksums from the remote, so only candidate local files are hashed.
+- Never infer success from a transfer's exit status: `--ignore-existing` exits 0 when it skips. Delete a local file only after reading its archived checksum back.
+- Exclude the source from backups automatically rather than relying on a matching `exclude` entry.
+- Require an interactive answer; do not add a bypass or schedule this command.
 
 ## Logging
 

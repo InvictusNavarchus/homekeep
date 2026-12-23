@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { cac } from "cac";
+import { archive } from "./archive.ts";
 import { backup } from "./backup.ts";
 import { configSchema, loadPlan, locations } from "./config.ts";
 import { AlreadyRunning } from "./lock.ts";
@@ -68,6 +69,10 @@ cli
       console.log(
         `${selection.path || "."} -> ${plan.config.destination.replace(/\/$/, "")}/${selection.path}`,
       );
+    if (plan.archive)
+      console.log(
+        `Archive: ${plan.archive.source} -> ${plan.archive.destination}`,
+      );
     console.log(`\nFilters:\n${filters(plan)}`);
   });
 cli
@@ -79,6 +84,16 @@ cli
   .action(async (options: CommandOptions) => {
     const plan = await commandPlan(options);
     process.exitCode = await backup(plan, options.dryRun ?? false);
+  });
+cli
+  .command(
+    "archive",
+    "Move sorted files into the archive and delete the local copies",
+  )
+  .option("--dry-run", "Preview the moves without changing anything")
+  .action(async (options: CommandOptions) => {
+    const plan = await commandPlan(options);
+    process.exitCode = await archive(plan, options.dryRun ?? false);
   });
 cli
   .command(

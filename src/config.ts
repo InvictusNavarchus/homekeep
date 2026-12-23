@@ -5,6 +5,7 @@ import {
   dirname,
   isAbsolute,
   join,
+  posix,
   relative,
   resolve,
 } from "node:path";
@@ -17,14 +18,13 @@ const line = z
     (value) => !/[\x00-\x1f\x7f]/.test(value),
     "must not contain control characters",
   );
+const destination = line.refine(
+  (value) =>
+    value.trim() === value && !value.startsWith(":") && !value.startsWith("-"),
+  "use a named remote or an absolute local path",
+);
 export const configSchema = z.strictObject({
-  destination: line.refine(
-    (value) =>
-      value.trim() === value &&
-      !value.startsWith(":") &&
-      !value.startsWith("-"),
-    "use a named remote or an absolute local path",
-  ),
+  destination,
   paths: z.array(line).min(1),
   exclude: z.array(line).default([]),
   rclone: z
@@ -40,6 +40,7 @@ export const configSchema = z.strictObject({
       retention_days: z.number().int().positive().default(30),
     })
     .prefault({}),
+  archive: z.strictObject({ source: line, destination }).optional(),
 });
 export type Config = z.infer<typeof configSchema>;
 export type Selection = { path: string; directory: boolean };
@@ -48,6 +49,8 @@ export type Plan = {
   home: string;
   state: string;
   selections: Selection[];
+  // Source is home-relative and may not exist yet.
+  archive?: { source: string; destination: string };
 };
 
 export function locations() {
@@ -75,8 +78,8 @@ export function inside(root: string, path: string): boolean {
   return rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel);
 }
 
-// Resolve existing ancestors without creating state during `plan`.
-async function canonicalState(path: string): Promise<string> {
+// Resolve existing ancestors without creating anything during `plan`.
+async function canonicalPath(path: string): Promise<string> {
   try {
     return await realpath(path);
   } catch (error) {
@@ -91,8 +94,97 @@ async function canonicalState(path: string): Promise<string> {
     if (entry) throw error;
     const parent = dirname(path);
     if (parent === path) throw error;
-    return join(await canonicalState(parent), basename(path));
+    return join(await canonicalPath(parent), basename(path));
   }
+}
+
+// Restrict destinations to explicit locations, avoiding accidental cwd-relative copies
+// and inline backend credentials in diagnostic output.
+async function checkDestination(value: string, name: string, home: string) {
+  if (!isAbsolute(value)) {
+    // rclone v1.75.2 fs/fspath configNameRe; commas remain disallowed so
+    // inline backend parameters cannot enter through a named destination.
+    if (
+      !/^[\w\p{L}\p{N}.+@]+(?:[ -]+[\w\p{L}\p{N}.+@-]+)*:[^\x00-\x1f]*$/u.test(
+        value,
+      )
+    )
+      throw new Error(
+        `${name} must be a named rclone remote:path or an absolute local path`,
+      );
+    return;
+  }
+  // Requiring an existing local destination also catches mistyped drive paths.
+  const path = await realpath(value);
+  if (inside(home, path) || inside(path, home))
+    throw new Error(
+      `local ${name} must be outside the home directory and must not contain it`,
+    );
+  if (!(await lstat(path)).isDirectory())
+    throw new Error(`local ${name} must be a directory`);
+}
+
+// Reject rclone glob metacharacters rather than silently broadening literal selections.
+function checkLiteral(path: string) {
+  if (
+    path.trim() !== path ||
+    isAbsolute(path) ||
+    path.split("/").includes("..") ||
+    /[?*\[\]{}\\]/.test(path)
+  )
+    throw new Error(`Unsupported home-relative literal path: ${path}`);
+}
+
+async function splitDestination(value: string) {
+  if (isAbsolute(value)) return { remote: "", path: await realpath(value) };
+  const colon = value.indexOf(":");
+  return {
+    remote: value.slice(0, colon),
+    path: posix.resolve("/", value.slice(colon + 1)),
+  };
+}
+
+async function resolveArchive(
+  archive: NonNullable<Config["archive"]>,
+  backup: string,
+  selections: Selection[],
+  home: string,
+  state: string,
+): Promise<NonNullable<Plan["archive"]>> {
+  await checkDestination(archive.destination, "archive.destination", home);
+  if (archive.destination.split(/[/:]/).includes(".."))
+    throw new Error("archive.destination must not contain ..");
+  const [from, to] = await Promise.all([
+    splitDestination(backup),
+    splitDestination(archive.destination),
+  ]);
+  // Across remotes, rclone would download and upload every matched file again.
+  if (from.remote !== to.remote)
+    throw new Error(
+      "archive.destination must use the same remote as destination",
+    );
+  // Backups replace files by path, so an archive inside one could be overwritten.
+  if (inside(from.path, to.path) || inside(to.path, from.path))
+    throw new Error("archive.destination and destination must not overlap");
+  checkLiteral(archive.source);
+  const absolute = resolve(home, archive.source);
+  if (absolute === home)
+    throw new Error("archive.source must be a folder below home");
+  if ((await canonicalPath(absolute)) !== absolute)
+    throw new Error(`archive.source traverses a symlink: ${archive.source}`);
+  if (inside(absolute, state))
+    throw new Error("archive.source must not contain Homekeep's state");
+  const selected = selections.find((item) =>
+    inside(absolute, resolve(home, item.path)),
+  );
+  if (selected)
+    throw new Error(
+      `archive.source is never backed up, so it cannot contain the selected path: ${selected.path || "."}`,
+    );
+  return {
+    source: relative(home, absolute),
+    destination: archive.destination,
+  };
 }
 
 export async function loadPlan(
@@ -115,44 +207,12 @@ export async function loadPlan(
     );
   }
   const config = parsed.data;
-  // Restrict destinations to explicit locations, avoiding accidental cwd-relative copies
-  // and inline backend credentials in diagnostic output.
-  if (
-    !isAbsolute(config.destination) &&
-    // rclone v1.75.2 fs/fspath configNameRe; commas remain disallowed so
-    // inline backend parameters cannot enter through a named destination.
-    !/^[\w\p{L}\p{N}.+@]+(?:[ -]+[\w\p{L}\p{N}.+@-]+)*:[^\x00-\x1f]*$/u.test(
-      config.destination,
-    )
-  ) {
-    throw new Error(
-      "destination must be a named rclone remote:path or an absolute local path",
-    );
-  }
   home = await realpath(home);
-  state = await canonicalState(resolve(state));
-  if (isAbsolute(config.destination)) {
-    // Requiring an existing local destination also catches mistyped drive paths.
-    const destination = await realpath(config.destination);
-    if (inside(home, destination) || inside(destination, home)) {
-      throw new Error(
-        "local destination must be outside the home directory and must not contain it",
-      );
-    }
-    if (!(await lstat(destination)).isDirectory())
-      throw new Error("local destination must be a directory");
-  }
+  state = await canonicalPath(resolve(state));
+  await checkDestination(config.destination, "destination", home);
   const selections: Selection[] = [];
   for (const path of new Set(config.paths)) {
-    // Reject rclone glob metacharacters rather than silently broadening literal selections.
-    if (
-      path.trim() !== path ||
-      isAbsolute(path) ||
-      path.split("/").includes("..") ||
-      /[?*\[\]{}\\]/.test(path)
-    ) {
-      throw new Error(`Unsupported home-relative literal path: ${path}`);
-    }
+    checkLiteral(path);
     const absolute = resolve(home, path);
     const canonical = await realpath(absolute);
     if (!inside(home, canonical))
@@ -166,5 +226,14 @@ export async function loadPlan(
     const normalized = relative(home, absolute);
     selections.push({ path: normalized, directory: stat.isDirectory() });
   }
-  return { config, home, state, selections };
+  const archive =
+    config.archive &&
+    (await resolveArchive(
+      config.archive,
+      config.destination,
+      selections,
+      home,
+      state,
+    ));
+  return { config, home, state, selections, archive };
 }

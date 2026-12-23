@@ -9,6 +9,9 @@ export function filters(plan: Plan): string {
       throw new Error("State path cannot safely be excluded from home");
     rules.push(`- /${state}/**`);
   }
+  // Files here are leaving this machine; backing them up again would recreate
+  // the copies that archiving moves away.
+  if (plan.archive) rules.push(`- /${plan.archive.source}/**`);
   rules.push(...plan.config.exclude.map((pattern) => `- ${pattern}`));
   for (const item of plan.selections) {
     if (!item.path) rules.push("+ /**");

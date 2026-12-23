@@ -13,3 +13,9 @@ stats_seconds = 30
 [logging]
 enabled = true
 retention_days = 30
+
+# Optional. `homekeep archive` moves files from this home-relative folder to the
+# destination, then deletes them locally. Backups skip the folder.
+# [archive]
+# source = "Videos/to-archive"
+# destination = "my-drive:video-archive"
