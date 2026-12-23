@@ -19,13 +19,13 @@
     "check:fix": "biome check --write"
   },
   "dependencies": {
-    "cac": "7.1.0",
+    "cac": "7.1.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.5.0",
     "lefthook": "2.3.3",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }
