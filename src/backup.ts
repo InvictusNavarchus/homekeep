@@ -1,42 +1,10 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { z } from "zod";
 import type { Plan } from "./config.ts";
 import { acquireLock } from "./lock.ts";
 import { pruneLogs, RunLog } from "./log.ts";
+import { relayOutput } from "./output.ts";
 import { copyArgs, filters } from "./rclone.ts";
-
-const eventSchema = z.object({
-  msg: z.string(),
-  level: z.string().optional(),
-  object: z.string().optional(),
-  stats: z
-    .object({ transfers: z.number(), checks: z.number(), bytes: z.number() })
-    .optional(),
-});
-
-async function consume(
-  stream: ReadableStream<Uint8Array>,
-  onLine: (line: string) => void,
-) {
-  const decoder = new TextDecoder();
-  let pending = "";
-  for await (const chunk of stream) {
-    pending += decoder.decode(chunk, { stream: true });
-    let end: number;
-    while ((end = pending.indexOf("\n")) !== -1) {
-      onLine(pending.slice(0, end));
-      pending = pending.slice(end + 1);
-    }
-    // A malformed child must not cause unbounded buffering.
-    if (pending.length > 65_536) {
-      onLine(pending);
-      pending = "";
-    }
-  }
-  pending += decoder.decode();
-  if (pending) onLine(pending);
-}
 
 export async function backup(plan: Plan, dryRun: boolean): Promise<number> {
   const release = await acquireLock(plan.state);
@@ -91,43 +59,7 @@ export async function backup(plan: Plan, dryRun: boolean): Promise<number> {
       stderr: "pipe",
     });
     child = proc;
-    let stats: z.infer<typeof eventSchema>["stats"];
-    const output = (line: string, source: "stdout" | "stderr") => {
-      if (!line) return;
-      try {
-        const event = eventSchema.safeParse(JSON.parse(line));
-        if (event.success) {
-          if (event.data.stats) stats = event.data.stats;
-          const level = event.data.level?.toLowerCase();
-          // NOTICE includes dry-run previews; it is not an error severity.
-          const stream = ["debug", "info", "notice"].includes(level ?? "")
-            ? "stdout"
-            : [
-                  "warning",
-                  "warn",
-                  "error",
-                  "critical",
-                  "alert",
-                  "emergency",
-                ].includes(level ?? "")
-              ? "stderr"
-              : source;
-          log.write(
-            `rclone: ${event.data.object ? `${event.data.object}: ` : ""}${event.data.msg}`,
-            stream,
-          );
-          return;
-        }
-      } catch {
-        /* Non-JSON startup errors are still useful diagnostics. */
-      }
-      log.write(`rclone: ${line}`, source);
-    };
-    await Promise.all([
-      consume(proc.stdout, (line) => output(line, "stdout")),
-      consume(proc.stderr, (line) => output(line, "stderr")),
-      proc.exited,
-    ]);
+    const [stats] = await Promise.all([relayOutput(proc, log), proc.exited]);
     const code = await proc.exited;
     const elapsed = ((performance.now() - start) / 1000).toFixed(1);
     if (signal) {
