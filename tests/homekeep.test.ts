@@ -552,6 +552,46 @@ test("SIGTERM stops and reaps rclone, logs cancellation, and releases lock", asy
   }
 });
 
+for (const dryRun of [false, true]) {
+  test(`cancellation explains its outcome once: dryRun=${dryRun}`, async () => {
+    const f = await fixture();
+    const marker = join(f.root, "child.ready");
+    const env = await fakeRclone(
+      f,
+      `process.on("SIGINT", () => setTimeout(() => process.exit(130), 300));
+      setInterval(() => {}, 1000);
+      await Bun.write(${JSON.stringify(marker)}, "ready");`,
+    );
+    const child = invoke(f, ["backup", ...(dryRun ? ["--dry-run"] : [])], env);
+    try {
+      const deadline = Date.now() + 4000;
+      while (!(await Bun.file(marker).exists())) {
+        if (Date.now() > deadline) throw new Error("child did not start");
+        await Bun.sleep(20);
+      }
+      child.kill("SIGINT");
+      await Bun.sleep(50);
+      child.kill("SIGINT");
+      const run = await result(child);
+      expect(run.code).toBe(130);
+      const log = (await logs(f))[0]!;
+      for (const output of [run.stderr, log]) {
+        expect(output.split("Stopping rclone").length - 1).toBe(1);
+        expect(output.indexOf("Stopping rclone")).toBeLessThan(
+          output.indexOf("Cancelled (SIGINT)"),
+        );
+        // A dry run copies nothing, so it must not claim files were kept.
+        expect(output.includes("Completed files are kept")).toBe(!dryRun);
+      }
+    } finally {
+      if (child.exitCode === null) {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+    }
+  });
+}
+
 test("malformed TOML and invalid CLI options fail without a transfer", async () => {
   const f = await fixture();
   await writeFile(f.config, "invalid = =");

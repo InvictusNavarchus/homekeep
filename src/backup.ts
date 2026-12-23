@@ -47,6 +47,11 @@ export async function backup(plan: Plan, dryRun: boolean): Promise<number> {
   let signal: "SIGINT" | "SIGTERM" | undefined;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const stop = (received: "SIGINT" | "SIGTERM") => {
+    if (!signal && child?.exitCode === null)
+      log.write(
+        "Stopping rclone; it will be killed if still running after 10 seconds.",
+        "stderr",
+      );
     signal ??= received;
     child?.kill(received);
     killTimer ??= setTimeout(() => child?.kill("SIGKILL"), 10_000);
@@ -130,6 +135,11 @@ export async function backup(plan: Plan, dryRun: boolean): Promise<number> {
         `Cancelled (${signal}); rclone exit=${code}; elapsed=${elapsed}s`,
         "stderr",
       );
+      if (!dryRun)
+        log.write(
+          "Completed files are kept. The next backup skips them and restarts unfinished files from the beginning.",
+          "stderr",
+        );
       return signal === "SIGINT" ? 130 : 143;
     }
     const summary = stats

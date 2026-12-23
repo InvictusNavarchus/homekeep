@@ -73,7 +73,7 @@ To use `homekeep` directly from fish or another shell, run `bun link` once in th
 /absolute/path/to/bun /absolute/path/to/homekeep/src/cli.ts plan
 ```
 
-Successful runs exit 0. Rclone failures retain its exit code; startup/configuration failures exit 1. Lock contention exits 75. SIGINT and SIGTERM cancellation exit 130 and 143 respectively; the child is stopped and reaped before releasing the lock. A child ignoring cancellation is killed after ten seconds. Rclone performs its own transfer retries; Homekeep adds no retry loop.
+Successful runs exit 0. Rclone failures retain its exit code; startup/configuration failures exit 1. Lock contention exits 75. SIGINT and SIGTERM cancellation exit 130 and 143 respectively; the child is stopped and reaped before releasing the lock. A child ignoring cancellation is killed after ten seconds. Homekeep reports when it starts stopping rclone and when the run is cancelled. Files that finished uploading are kept and skipped by the next backup; unfinished files restart from the beginning. Rclone performs its own transfer retries; Homekeep adds no retry loop.
 
 ## Logs and state
 
