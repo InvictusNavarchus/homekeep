@@ -306,9 +306,7 @@ test("cancelling a transfer keeps the local file and releases the lock", async (
   expect(await child.exited).toBe(143);
   expect(await stderr).toContain("Cancelled (SIGTERM)");
   expect(await exists(join(f.outbox, "a.mp4"))).toBe(true);
-  await (
-    await acquireLock(f.state)
-  )();
+  await (await acquireLock(f.state))();
 });
 
 test("archive locations that could lose or re-upload files are rejected", async () => {

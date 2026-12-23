@@ -36,9 +36,7 @@ test("terminal group SIGINT retains lock until cleanup ends", async () => {
     await expect(acquireLock(state)).rejects.toBeInstanceOf(AlreadyRunning);
     child.stdin.end();
     expect(await child.exited).toBe(0);
-    await (
-      await acquireLock(state)
-    )();
+    await (await acquireLock(state))();
   } finally {
     child.stdin.end();
     if (child.exitCode === null) {

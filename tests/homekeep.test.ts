@@ -378,9 +378,7 @@ test("lock contention is detected and releasing permits another run", async () =
   } finally {
     await release();
   }
-  await (
-    await acquireLock(f.state)
-  )();
+  await (await acquireLock(f.state))();
 });
 
 test("retention only removes recognized old regular log files", async () => {
@@ -516,9 +514,7 @@ test("missing rclone is a logged startup failure and releases the lock", async (
   const run = await result(invoke(f, ["backup"], { ...f.env, PATH: bin }));
   expect(run.code).toBe(1);
   expect((await logs(f))[0]).toContain("Backup failed");
-  await (
-    await acquireLock(f.state)
-  )();
+  await (await acquireLock(f.state))();
 });
 
 test("SIGTERM stops and reaps rclone, logs cancellation, and releases lock", async () => {
@@ -541,9 +537,7 @@ test("SIGTERM stops and reaps rclone, logs cancellation, and releases lock", asy
     expect(run.code).toBe(143);
     expect(run.stderr).toContain("Cancelled (SIGTERM)");
     expect(() => process.kill(pid, 0)).toThrow();
-    await (
-      await acquireLock(f.state)
-    )();
+    await (await acquireLock(f.state))();
   } finally {
     if (child.exitCode === null) {
       child.kill("SIGKILL");
