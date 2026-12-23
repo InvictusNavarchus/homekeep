@@ -19,10 +19,11 @@ async function consume(
   let pending = "";
   for await (const chunk of stream) {
     pending += decoder.decode(chunk, { stream: true });
-    let end: number;
-    while ((end = pending.indexOf("\n")) !== -1) {
+    let end = pending.indexOf("\n");
+    while (end !== -1) {
       onLine(pending.slice(0, end));
       pending = pending.slice(end + 1);
+      end = pending.indexOf("\n");
     }
     // A malformed child must not cause unbounded buffering.
     if (pending.length > 65_536) {
