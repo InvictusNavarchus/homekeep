@@ -14,6 +14,7 @@ import { locations } from "./config.ts";
 
 // systemd uses C-style quoting and expands percent specifiers even inside quotes.
 function quote(value: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject unsafe control characters in systemd paths.
   if (/[\x00-\x1f\x7f]/.test(value))
     throw new Error("Service paths must not contain control characters");
   return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;

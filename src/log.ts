@@ -51,6 +51,7 @@ export class RunLog {
 
   write(message: string, stream: "stdout" | "stderr" = "stdout") {
     const clean = stripVTControlCharacters(message).replace(
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: Strip control characters while preserving line breaks and tabs.
       /[\x00-\x08\x0b-\x1f\x7f]/g,
       "",
     );

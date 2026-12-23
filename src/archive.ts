@@ -66,8 +66,8 @@ async function scan(root: string) {
     for (const entry of entries) {
       const absolute = join(directory, entry.name);
       const path = relative(root, absolute);
-      // Hidden files are file-manager metadata; control characters cannot be
-      // represented in rclone's line-based file list.
+      // Hidden files are file-manager metadata.
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: Control characters cannot be represented in rclone's line-based file list.
       if (entry.name.startsWith(".") || /[\x00-\x1f\x7f]/.test(entry.name))
         skipped.push(path);
       else if (entry.isDirectory()) await visit(absolute);

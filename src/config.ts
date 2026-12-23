@@ -15,6 +15,7 @@ const line = z
   .string()
   .min(1)
   .refine(
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: Config strings must exclude control characters.
     (value) => !/[\x00-\x1f\x7f]/.test(value),
     "must not contain control characters",
   );
@@ -105,6 +106,7 @@ async function checkDestination(value: string, name: string, home: string) {
     // rclone v1.75.2 fs/fspath configNameRe; commas remain disallowed so
     // inline backend parameters cannot enter through a named destination.
     if (
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject control characters in remote paths.
       !/^[\w\p{L}\p{N}.+@]+(?:[ -]+[\w\p{L}\p{N}.+@-]+)*:[^\x00-\x1f]*$/u.test(
         value,
       )
