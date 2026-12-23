@@ -130,7 +130,7 @@ function checkLiteral(path: string) {
     path.trim() !== path ||
     isAbsolute(path) ||
     path.split("/").includes("..") ||
-    /[?*\[\]{}\\]/.test(path)
+    /[?*[\]{}\\]/.test(path)
   )
     throw new Error(`Unsupported home-relative literal path: ${path}`);
 }

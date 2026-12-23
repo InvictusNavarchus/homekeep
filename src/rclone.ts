@@ -5,7 +5,7 @@ export function filters(plan: Plan): string {
   const rules: string[] = [];
   if (inside(plan.home, plan.state)) {
     const state = relative(plan.home, plan.state);
-    if (!state || /[?*\[\]{}\\\r\n]/.test(state))
+    if (!state || /[?*[\]{}\\\r\n]/.test(state))
       throw new Error("State path cannot safely be excluded from home");
     rules.push(`- /${state}/**`);
   }
