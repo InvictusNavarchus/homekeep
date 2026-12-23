@@ -120,9 +120,14 @@ Logs are diagnostic evidence; an interrupted run or missing final summary is not
 ## Development
 
 ```sh
+bun run check .
+bun run format .
+bun run check:fix .
 bun run typecheck
 bun run test
 ```
+
+Biome checks formatting, lint rules, and import order. Use `bun run lint .` for lint diagnostics alone. The `format` and `check:fix` scripts apply changes to files.
 
 Tests require rclone and flock. They use temporary home directories, local destinations, and controlled subprocesses; they do not access Google Drive. Type checking is separate from Bun's TypeScript execution.
 

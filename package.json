@@ -13,13 +13,17 @@
     "start": "bun src/cli.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "format": "bun fmt"
+    "format": "biome format --write",
+    "lint": "biome lint",
+    "check": "biome check",
+    "check:fix": "biome check --write"
   },
   "dependencies": {
     "cac": "7.1.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@types/bun": "1.4.4",
     "typescript": "7.0.2"
   }
