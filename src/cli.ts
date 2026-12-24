@@ -117,8 +117,17 @@ cli
   );
 cli.help();
 cli.version(version);
+// cac 7.1.1 tells its parser that "dryRun" is a boolean, but not "dry-run", so
+// a bare --dry-run would take the next argument, such as a path, as its value.
+const end = process.argv.indexOf("--");
+const argv = process.argv.map((arg, index) =>
+  arg === "--dry-run" && (end < 0 || index < end) ? "--dryRun=true" : arg,
+);
 try {
-  cli.parse(process.argv, { run: false });
+  cli.parse(argv, { run: false });
+  const { dryRun } = cli.options;
+  if (cli.matchedCommand && dryRun !== undefined && typeof dryRun !== "boolean")
+    throw new Error("--dry-run does not take a value");
   if (!cli.matchedCommand && !cli.options.help && !cli.options.version) {
     if (cli.args.length) throw new Error(`Unknown command: ${cli.args[0]}`);
     cli.outputHelp();
