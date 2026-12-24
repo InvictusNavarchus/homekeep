@@ -28,6 +28,7 @@ export const configSchema = z.strictObject({
   paths: z.array(line).min(1),
   exclude: z.array(line).default([]),
   follow_moves: z.array(line).default([]),
+  expect_audio: z.array(line).default([]),
   rclone: z
     .strictObject({
       transfers: z.number().int().positive().default(4),
@@ -51,6 +52,8 @@ export type Plan = {
   selections: Selection[];
   // Home-relative folders, none inside another.
   followMoves: string[];
+  // Home-relative folders, which may not exist.
+  expectAudio: string[];
 };
 
 export function locations() {
@@ -198,5 +201,18 @@ export async function loadPlan(
           other !== path && inside(resolve(home, other), resolve(home, path)),
       ),
   );
-  return { config, home, state, selections, followMoves };
+  // These only affect a warning, so a folder that was emptied and removed must
+  // not stop backups.
+  const expectAudio = config.expect_audio.map((path) => {
+    checkLiteral(path);
+    const absolute = resolve(home, path);
+    if (
+      !selections.some(
+        (item) => item.directory && inside(resolve(home, item.path), absolute),
+      )
+    )
+      throw new Error(`expect_audio must be inside a selected folder: ${path}`);
+    return relative(home, absolute);
+  });
+  return { config, home, state, selections, followMoves, expectAudio };
 }

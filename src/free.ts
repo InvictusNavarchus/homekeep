@@ -1,5 +1,5 @@
 import { lstat, readdir, realpath, unlink } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { extname, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { inside, type Plan } from "./config.ts";
 import { type Hashed, hashFile, identity } from "./files.ts";
@@ -14,6 +14,7 @@ type Verified = LocalFile & { hashed: Hashed };
 type Kept = { path: string; reason: string };
 
 const keptShown = 20;
+const video = /\.(mp4|mkv|mov|webm)$/i;
 
 function formatSize(bytes: number): string {
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -128,6 +129,24 @@ function describe(ready: Verified[], kept: Kept[], log: RunLog) {
     log.write(`  ... and ${kept.length - keptShown} more kept`, "stderr");
 }
 
+// Videos in the configured folders whose audio was not extracted beside them.
+async function withoutAudio(plan: Plan, ready: Verified[]) {
+  const missing: Verified[] = [];
+  for (const file of ready) {
+    if (
+      !video.test(file.path) ||
+      !plan.expectAudio.some((folder) =>
+        inside(join(plan.home, folder), file.absolute),
+      )
+    )
+      continue;
+    const audio = `${file.absolute.slice(0, -extname(file.absolute).length)}.m4a`;
+    const stat = await lstat(audio).catch(() => undefined);
+    if (!stat?.isFile() || !stat.size) missing.push(file);
+  }
+  return missing;
+}
+
 // Anything except an explicit yes, including closed input, declines.
 async function confirm(
   question: string,
@@ -188,6 +207,19 @@ export async function free(
     const { ready } = checked;
     const kept = [...found.kept, ...checked.kept];
     describe(ready, kept, log);
+    // Last before the question, and never shortened, so it cannot be missed.
+    const silent = await withoutAudio(plan, ready);
+    if (silent.length) {
+      log.write(
+        `WARNING: no .m4a audio beside ${silent.length} of these video(s):`,
+        "stderr",
+      );
+      for (const file of silent) log.write(`  ${file.path}`, "stderr");
+      log.write(
+        "Extract it first if you want to keep the audio on this machine.",
+        "stderr",
+      );
+    }
     const size = formatSize(ready.reduce((sum, file) => sum + file.size, 0));
     if (dryRun) {
       log.write(

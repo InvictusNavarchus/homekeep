@@ -13,8 +13,11 @@ import {
   wrapRclone,
 } from "./support.ts";
 
-async function backedUp(files: Record<string, string>) {
-  const f = await fixture();
+async function backedUp(
+  files: Record<string, string>,
+  config: Record<string, unknown> = {},
+) {
+  const f = await fixture(config);
   for (const [path, content] of Object.entries(files))
     await put(join(f.videos, path), content);
   expect((await run(f, ["backup"])).code).toBe(0);
@@ -200,6 +203,62 @@ test("paths outside the backup, links, and individually configured files are pro
   );
   expect(await readFile(join(f.videos, "a.mp4"), "utf8")).toBe("video");
   expect((await run(f, ["free"])).code).toBe(1);
+});
+
+test("videos without audio beside them are all listed before the question", async () => {
+  const many = Array.from({ length: 25 }, (_, i) => `meetings/many/${i}.mp4`);
+  const f = await backedUp(
+    {
+      ...Object.fromEntries(many.map((name) => [name, name])),
+      "meetings/done (1.2).mp4": "video",
+      "meetings/done (1.2).m4a": "audio",
+      "meetings/empty.MKV": "video",
+      "meetings/empty.m4a": "",
+      "meetings/notes.txt": "text",
+      "meetings-other/a.mp4": "video",
+      "clips/game.mkv": "video",
+    },
+    { expect_audio: ["Videos/meetings", "Videos/removed"] },
+  );
+  await put(join(f.videos, "meetings/new.mp4"), "not backed up");
+  const expected = [...many, "meetings/empty.MKV"]
+    .map((name) => `  Videos/${name}`)
+    .sort();
+  for (const [args, input] of [
+    [["--dry-run"], ""],
+    [[], "n\n"],
+    [[], "y\n"],
+  ] as const) {
+    const result = await free(f, ["Videos", ...args], { input });
+    const [, warning = ""] = result.stderr.split("WARNING: ");
+    expect(warning).toStartWith("no .m4a audio beside 26 of these video(s):");
+    expect(
+      warning
+        .split("\n")
+        .filter((line) => line.includes("Videos/"))
+        .map((line) => line.slice(line.indexOf("  Videos/")))
+        .sort(),
+    ).toEqual(expected);
+  }
+  // A warning only: answering yes still deletes them.
+  expect(await tree(f.videos)).toEqual(["meetings/new.mp4"]);
+});
+
+test("audio is only expected in configured folders inside the backup", async () => {
+  const f = await backedUp({ "meetings/a.mp4": "video" });
+  const quiet = await free(f, ["Videos", "--dry-run"]);
+  expect(quiet.stderr).toBe("");
+  for (const folder of ["Documents", "../outside", "Videos/*"]) {
+    await writeFile(
+      f.config,
+      Bun.TOML.stringify({
+        destination: f.remote,
+        paths: ["Videos"],
+        expect_audio: [folder],
+      }),
+    );
+    expect((await run(f, ["plan"])).code).toBe(1);
+  }
 });
 
 test("free shares the backup lock", async () => {

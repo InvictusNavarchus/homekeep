@@ -73,6 +73,10 @@ cli
       console.log(
         `Following moves in: ${plan.followMoves.map((path) => path || ".").join(", ")}`,
       );
+    if (plan.expectAudio.length)
+      console.log(
+        `Expecting audio in: ${plan.expectAudio.map((path) => path || ".").join(", ")}`,
+      );
     console.log(`\nFilters:\n${filters(plan)}`);
   });
 cli

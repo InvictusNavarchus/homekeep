@@ -23,6 +23,7 @@ destination = "my-drive:rclone-backup/my-device"
 paths = ["Documents", "logseq/graphs", "backup-phone"]
 exclude = ["**/node_modules/**", "**/__pycache__/**"]
 follow_moves = []
+expect_audio = []
 
 [rclone]
 transfers = 4
@@ -108,6 +109,14 @@ Give it files or folders inside the selected paths; relative paths start from th
 Files that are missing from the backup, differ from it, or have no stored checksum are kept and reported, and the command exits 1. Symlinks, special files, and folders are also kept. After moving files, run a backup before freeing them so their backups are at the new paths.
 
 A new local file at the same path as a deleted one replaces its backup, so avoid reusing generic names such as `output.mp4`. Files deleted locally can be rearranged at the destination at any time.
+
+For recordings where you keep only the audio locally, list their folders:
+
+```toml
+expect_audio = ["Videos/meetings"]
+```
+
+Before asking, and in a dry run, `free` then lists every video it would delete there (`.mp4`, `.mkv`, `.mov`, `.webm`) that has no non-empty `.m4a` with the same name beside it. This is only a warning: you can still answer `y`, and the audio's contents are not checked. The folders must be inside a selected folder but do not have to exist.
 
 The lock is held while the question is open, so a scheduled backup starting then exits 75.
 

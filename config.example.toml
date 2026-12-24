@@ -9,6 +9,9 @@ exclude = ["**/node_modules/**", "**/__pycache__/**"]
 # destination too, instead of being uploaded again.
 # follow_moves = ["Videos"]
 
+# Folders where `free` warns about videos without an .m4a of the same name.
+# expect_audio = ["Videos/meetings"]
+
 [rclone]
 transfers = 4
 checkers = 8

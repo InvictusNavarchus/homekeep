@@ -156,6 +156,7 @@ Files are deleted locally to free space while their backups stay in place. Keepi
 
 - Keep organizing, backing up, and deleting separate. Moves are followed by the backup; `free` only deletes.
 - Verify size and MD5 at the file's own path before asking, and read them again afterwards because the question can stay open and the remote can be edited elsewhere.
+- Warn, but do not refuse, when a video in an `expect_audio` folder has no `.m4a` beside it. The folders are configured because most videos are not expected to have one, and a warning that always appears is ignored. Homekeep does not extract audio itself.
 - Remove freed files from the record of known files, so restoring one is not mistaken for a move.
 - Require an interactive answer; do not add a bypass or schedule this command.
 
