@@ -31,7 +31,7 @@ export async function acquireLock(state: string): Promise<() => Promise<void>> {
     const code = await child.exited;
     if (code === 75)
       throw new AlreadyRunning(
-        "Another homekeep backup or archive is already running.",
+        "Another homekeep backup or offload is already running.",
       );
     throw new Error(`Could not acquire backup lock (exit ${code})`);
   }

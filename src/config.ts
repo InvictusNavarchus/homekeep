@@ -41,7 +41,7 @@ export const configSchema = z.strictObject({
       retention_days: z.number().int().positive().default(30),
     })
     .prefault({}),
-  archive: z.strictObject({ source: line, destination }).optional(),
+  offload: z.strictObject({ source: line, destination }).optional(),
 });
 export type Config = z.infer<typeof configSchema>;
 export type Selection = { path: string; directory: boolean };
@@ -51,7 +51,7 @@ export type Plan = {
   state: string;
   selections: Selection[];
   // Source is home-relative and may not exist yet.
-  archive?: { source: string; destination: string };
+  offload?: { source: string; destination: string };
 };
 
 export function locations() {
@@ -146,46 +146,46 @@ async function splitDestination(value: string) {
   };
 }
 
-async function resolveArchive(
-  archive: NonNullable<Config["archive"]>,
+async function resolveOffload(
+  offload: NonNullable<Config["offload"]>,
   backup: string,
   selections: Selection[],
   home: string,
   state: string,
-): Promise<NonNullable<Plan["archive"]>> {
-  await checkDestination(archive.destination, "archive.destination", home);
-  if (archive.destination.split(/[/:]/).includes(".."))
-    throw new Error("archive.destination must not contain ..");
+): Promise<NonNullable<Plan["offload"]>> {
+  await checkDestination(offload.destination, "offload.destination", home);
+  if (offload.destination.split(/[/:]/).includes(".."))
+    throw new Error("offload.destination must not contain ..");
   const [from, to] = await Promise.all([
     splitDestination(backup),
-    splitDestination(archive.destination),
+    splitDestination(offload.destination),
   ]);
   // Across remotes, rclone would download and upload every matched file again.
   if (from.remote !== to.remote)
     throw new Error(
-      "archive.destination must use the same remote as destination",
+      "offload.destination must use the same remote as destination",
     );
-  // Backups replace files by path, so an archive inside one could be overwritten.
+  // Backups replace files by path, so a library inside one could be overwritten.
   if (inside(from.path, to.path) || inside(to.path, from.path))
-    throw new Error("archive.destination and destination must not overlap");
-  checkLiteral(archive.source);
-  const absolute = resolve(home, archive.source);
+    throw new Error("offload.destination and destination must not overlap");
+  checkLiteral(offload.source);
+  const absolute = resolve(home, offload.source);
   if (absolute === home)
-    throw new Error("archive.source must be a folder below home");
+    throw new Error("offload.source must be a folder below home");
   if ((await canonicalPath(absolute)) !== absolute)
-    throw new Error(`archive.source traverses a symlink: ${archive.source}`);
+    throw new Error(`offload.source traverses a symlink: ${offload.source}`);
   if (inside(absolute, state))
-    throw new Error("archive.source must not contain Homekeep's state");
+    throw new Error("offload.source must not contain Homekeep's state");
   const selected = selections.find((item) =>
     inside(absolute, resolve(home, item.path)),
   );
   if (selected)
     throw new Error(
-      `archive.source is never backed up, so it cannot contain the selected path: ${selected.path || "."}`,
+      `offload.source is never backed up, so it cannot contain the selected path: ${selected.path || "."}`,
     );
   return {
     source: relative(home, absolute),
-    destination: archive.destination,
+    destination: offload.destination,
   };
 }
 
@@ -228,14 +228,14 @@ export async function loadPlan(
     const normalized = relative(home, absolute);
     selections.push({ path: normalized, directory: stat.isDirectory() });
   }
-  const archive =
-    config.archive &&
-    (await resolveArchive(
-      config.archive,
+  const offload =
+    config.offload &&
+    (await resolveOffload(
+      config.offload,
       config.destination,
       selections,
       home,
       state,
     ));
-  return { config, home, state, selections, archive };
+  return { config, home, state, selections, offload };
 }

@@ -20,7 +20,7 @@ type Hashed = { md5: string; identity: string };
 type Item = LocalFile & { hashed?: Hashed; warnings: string[] } & (
     | { action: "move" | "copy"; from: string }
     | { action: "upload" }
-    | { action: "archived" }
+    | { action: "stored" }
     | { action: "conflict"; reason: string }
   );
 
@@ -125,7 +125,7 @@ const matches = (entry: Entry, file: LocalFile, hashed: Hashed) =>
 
 async function prepare(
   plan: Plan,
-  target: NonNullable<Plan["archive"]>,
+  target: NonNullable<Plan["offload"]>,
   files: LocalFile[],
   signal: AbortSignal,
 ): Promise<Item[]> {
@@ -149,7 +149,7 @@ async function prepare(
   const items: Item[] = [];
   const isLocal = async (entry: Entry) => {
     const path = join(plan.home, scope, entry.Path);
-    // Backed up before archiving was configured; the local file is leaving too.
+    // Backed up before offloading was configured; the local file is leaving too.
     if (inside(join(plan.home, target.source), path)) return false;
     return lstat(path).then(
       () => true,
@@ -169,7 +169,7 @@ async function prepare(
           ? {
               ...base,
               action: "conflict",
-              reason: "a different file already has this name in the archive",
+              reason: "a different file already has this name in the library",
             }
           : { ...base, action: "upload" },
       );
@@ -179,11 +179,11 @@ async function prepare(
     if (occupied.length) {
       items.push(
         occupied.every((entry) => matches(entry, file, hashed))
-          ? { ...base, hashed, action: "archived" }
+          ? { ...base, hashed, action: "stored" }
           : {
               ...base,
               action: "conflict",
-              reason: "a different file already has this name in the archive",
+              reason: "a different file already has this name in the library",
             },
       );
       continue;
@@ -235,7 +235,7 @@ const labels = {
   move: "matched in backup -> move",
   copy: "matched in backup, original still on this machine -> copy",
   upload: "not in backup -> upload",
-  archived: "already in archive -> verify",
+  stored: "already in library -> verify",
 } as const;
 
 function describe(items: Item[], log: RunLog) {
@@ -270,7 +270,7 @@ async function confirm(
 }
 
 async function transfer(
-  item: Exclude<Item, { action: "archived" | "conflict" }>,
+  item: Exclude<Item, { action: "stored" | "conflict" }>,
   destination: string,
   plan: Plan,
   log: RunLog,
@@ -283,7 +283,7 @@ async function transfer(
       item.action === "move" ? "moveto" : "copyto",
       item.action === "upload" ? item.absolute : item.from,
       destination,
-      // Never replace an archived file, even one created since the preview.
+      // Never replace a library file, even one created since the preview.
       // rclone still exits 0 when this skips, so callers must verify.
       "--ignore-existing",
       "--stats",
@@ -301,7 +301,7 @@ async function transfer(
   if (code !== 0) throw new Error(`rclone exit ${code}`);
 }
 
-async function archiveItem(
+async function offloadItem(
   item: Exclude<Item, { action: "conflict" }>,
   plan: Plan,
   root: string,
@@ -309,22 +309,22 @@ async function archiveItem(
   signal: AbortSignal,
 ) {
   const hashed = item.hashed ?? (await hashFile(item.absolute, signal));
-  if (item.action !== "archived")
+  if (item.action !== "stored")
     await transfer(item, remoteJoin(root, item.path), plan, log, signal);
   const stored = await list(root, signal, [item.path]);
-  if (!stored.length) throw new Error("not found in the archive");
+  if (!stored.length) throw new Error("not found in the library");
   if (!stored.every((entry) => matches(entry, item, hashed)))
-    throw new Error("the archived copy does not match this file");
+    throw new Error("the library copy does not match this file");
   if ((await identity(item.absolute)) !== hashed.identity)
     throw new Error("the local file changed since it was checked");
   await unlink(item.absolute);
 }
 
-export async function archive(plan: Plan, dryRun: boolean): Promise<number> {
-  const target = plan.archive;
+export async function offload(plan: Plan, dryRun: boolean): Promise<number> {
+  const target = plan.offload;
   if (!target)
     throw new Error(
-      "Archiving is not configured; add an [archive] table with source and destination.",
+      "Offloading is not configured; add an [offload] table with source and destination.",
     );
   // Held through the prompt: a backup in between would invalidate the preview.
   const release = await acquireLock(plan.state);
@@ -342,7 +342,7 @@ export async function archive(plan: Plan, dryRun: boolean): Promise<number> {
   process.on("SIGTERM", terminate);
   const cancelled = () => {
     log.write(
-      `Cancelled (${received}). Files not reported as archived are still on this machine; run archive again to continue.`,
+      `Cancelled (${received}). Files not reported as offloaded are still on this machine; run offload again to continue.`,
       "stderr",
     );
     return received === "SIGINT" ? 130 : 143;
@@ -362,7 +362,7 @@ export async function archive(plan: Plan, dryRun: boolean): Promise<number> {
         "stderr",
       );
     if (!files.length) {
-      log.write(`Nothing to archive in ${root}`);
+      log.write(`Nothing to offload in ${root}`);
       return 0;
     }
     log.write(
@@ -376,16 +376,16 @@ export async function archive(plan: Plan, dryRun: boolean): Promise<number> {
     const size = formatSize(ready.reduce((sum, item) => sum + item.size, 0));
     if (dryRun) {
       log.write(
-        `Dry run completed; ${ready.length} file(s), ${size}, would be archived and deleted from this machine; skipped=${conflicts}`,
+        `Dry run completed; ${ready.length} file(s), ${size}, would be offloaded and deleted from this machine; skipped=${conflicts}`,
       );
       return 0;
     }
     if (!ready.length) {
-      log.write("Nothing can be archived until the names above change.");
+      log.write("Nothing can be offloaded until the names above change.");
       return 1;
     }
     const agreed = await confirm(
-      `Archive ${ready.length} file(s) and permanently delete the local copies (${size})?`,
+      `Offload ${ready.length} file(s) and permanently delete the local copies (${size})?`,
       signal,
     );
     if (received) return cancelled();
@@ -396,9 +396,9 @@ export async function archive(plan: Plan, dryRun: boolean): Promise<number> {
     let done = 0;
     for (const item of ready) {
       try {
-        await archiveItem(item, plan, target.destination, log, signal);
+        await offloadItem(item, plan, target.destination, log, signal);
         done++;
-        log.write(`Archived and deleted locally: ${item.path}`);
+        log.write(`Offloaded and deleted locally: ${item.path}`);
       } catch (error) {
         if (received) return cancelled();
         log.write(
@@ -409,14 +409,14 @@ export async function archive(plan: Plan, dryRun: boolean): Promise<number> {
     }
     const failed = ready.length - done;
     log.write(
-      `Archive finished; archived=${done}; failed=${failed}; skipped=${conflicts}`,
+      `Offload finished; offloaded=${done}; failed=${failed}; skipped=${conflicts}`,
       failed || conflicts ? "stderr" : "stdout",
     );
     return failed || conflicts ? 1 : 0;
   } catch (error) {
     if (received) return cancelled();
     log.write(
-      `Archive failed: ${error instanceof Error ? error.message : "unexpected error"}`,
+      `Offload failed: ${error instanceof Error ? error.message : "unexpected error"}`,
       "stderr",
     );
     return 1;

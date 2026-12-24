@@ -10,8 +10,8 @@ export function filters(plan: Plan): string {
     rules.push(`- /${state}/**`);
   }
   // Files here are leaving this machine; backing them up again would recreate
-  // the copies that archiving moves away.
-  if (plan.archive) rules.push(`- /${plan.archive.source}/**`);
+  // the copies that offloading moves away.
+  if (plan.offload) rules.push(`- /${plan.offload.source}/**`);
   rules.push(...plan.config.exclude.map((pattern) => `- ${pattern}`));
   for (const item of plan.selections) {
     if (!item.path) rules.push("+ /**");

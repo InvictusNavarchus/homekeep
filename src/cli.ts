@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 import { cac } from "cac";
 import { version } from "../package.json";
-import { archive } from "./archive.ts";
 import { backup } from "./backup.ts";
 import { configSchema, loadPlan, locations } from "./config.ts";
 import { AlreadyRunning } from "./lock.ts";
+import { offload } from "./offload.ts";
 import { filters } from "./rclone.ts";
 import { installService } from "./service.ts";
 
@@ -69,9 +69,9 @@ cli
       console.log(
         `${selection.path || "."} -> ${plan.config.destination.replace(/\/$/, "")}/${selection.path}`,
       );
-    if (plan.archive)
+    if (plan.offload)
       console.log(
-        `Archive: ${plan.archive.source} -> ${plan.archive.destination}`,
+        `Offload: ${plan.offload.source} -> ${plan.offload.destination}`,
       );
     console.log(`\nFilters:\n${filters(plan)}`);
   });
@@ -87,13 +87,13 @@ cli
   });
 cli
   .command(
-    "archive",
-    "Move sorted files into the archive and delete the local copies",
+    "offload",
+    "Move files into the remote library and delete the local copies",
   )
   .option("--dry-run", "Preview the moves without changing anything")
   .action(async (options: CommandOptions) => {
     const plan = await commandPlan(options);
-    process.exitCode = await archive(plan, options.dryRun ?? false);
+    process.exitCode = await offload(plan, options.dryRun ?? false);
   });
 cli
   .command(
