@@ -4,19 +4,51 @@ Back up selected home-directory files with their folder structure intact.
 
 Homekeep wraps `rclone copy`, using a TOML config instead of repeated commands. It copies new and changed files, retains destination-only files, and streams diagnostic output to your terminal and a per-run log. It does not create historical versions. Renamed and moved files are uploaded again and leave their old names at the destination, except in folders where Homekeep [follows moves](#following-moves). A separate `free` command deletes local files after verifying their backups. Rsync support is deferred.
 
-## Requirements and setup
+## Install and run your first backup
 
-Linux with Bun 1.4.4 or newer, rclone, and util-linux `flock`. Tested with Bun 1.4.4 and rclone 1.75.2 on Fedora 44. Configure and authenticate your named remote with rclone before using it in Homekeep.
+### 1. Install from the checkout
+
+On Linux, you'll need Bun 1.4.4 or newer, rclone, and util-linux `flock`. Homekeep has been tested with Bun 1.4.4 and rclone 1.75.2 on Fedora 44. From the project checkout, run:
 
 ```sh
 bun install --frozen-lockfile
-mkdir -p ~/.config/homekeep
-cp config.example.toml ~/.config/homekeep/config.toml
+bun link
 ```
 
-Edit the copied configuration before running a backup. Keep your personal config outside this project; it can be tracked with chezmoi. Leave authentication in rclone's own config. Homekeep does not manage credentials.
+`bun link` makes the `homekeep` command available when Bun's global bin directory is on your shell's PATH. Keep the checkout and its installed dependencies in place.
+
+### 2. Choose what to back up
+
+Copy the [example config](config.example.toml) from the checkout. If you set `XDG_CONFIG_HOME`, use that directory in place of `~/.config` below. If you already have a config, edit that file instead.
+
+```sh
+mkdir -p ~/.config/homekeep
+cp -i config.example.toml ~/.config/homekeep/config.toml
+```
+
+Open the copied file and set the two required fields:
+
+- `destination` is where backups go. For a named remote such as `my-drive:backups/laptop`, configure and authenticate `my-drive` in rclone first. You can also use an existing local directory outside your home directory, such as a mounted drive.
+- `paths` lists the files and folders to copy, relative to your home directory. For example, `paths = ["Documents"]` selects `~/Documents`. Each entry must exist.
+
+### 3. Preview and run the backup
+
+Validate the config and source paths locally, then preview what rclone would copy:
+
+```sh
+homekeep plan
+homekeep backup --dry-run
+```
+
+Review the preview. When the files and destination look right, run the backup:
+
+```sh
+homekeep backup
+```
 
 ## Configuration
+
+Keep your personal config outside this project. You can track it with chezmoi. Credentials belong in rclone's own config.
 
 ```toml
 destination = "my-drive:rclone-backup/my-device"
@@ -69,7 +101,7 @@ homekeep backup --transfers 10 --checkers 8 --stats-seconds 1
 
 `plan` validates configuration and source paths locally, without contacting the remote or creating state. Backup and dry-run commands contact rclone and create state. Dry runs leave destination files unchanged. Use `--help` on either command for options.
 
-To use `homekeep` directly from fish or another shell, run `bun link` once in the checkout and make sure Bun's global bin directory is in your shell's PATH. Keep the checkout and its installed dependencies available. Alternatively, use an absolute invocation from any directory:
+You can also invoke the checkout by absolute path from any directory:
 
 ```sh
 /absolute/path/to/bun /absolute/path/to/homekeep/src/cli.ts plan
