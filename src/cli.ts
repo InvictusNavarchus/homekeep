@@ -3,8 +3,8 @@ import { cac } from "cac";
 import { version } from "../package.json";
 import { backup } from "./backup.ts";
 import { configSchema, loadPlan, locations } from "./config.ts";
+import { free } from "./free.ts";
 import { AlreadyRunning } from "./lock.ts";
-import { offload } from "./offload.ts";
 import { filters } from "./rclone.ts";
 import { installService } from "./service.ts";
 
@@ -73,10 +73,6 @@ cli
       console.log(
         `Following moves in: ${plan.followMoves.map((path) => path || ".").join(", ")}`,
       );
-    if (plan.offload)
-      console.log(
-        `Offload: ${plan.offload.source} -> ${plan.offload.destination}`,
-      );
     console.log(`\nFilters:\n${filters(plan)}`);
   });
 cli
@@ -91,13 +87,13 @@ cli
   });
 cli
   .command(
-    "offload",
-    "Move files into the remote library and delete the local copies",
+    "free <...paths>",
+    "Delete local files whose backups are verified to be identical",
   )
-  .option("--dry-run", "Preview the moves without changing anything")
-  .action(async (options: CommandOptions) => {
+  .option("--dry-run", "Show what would be deleted without changing anything")
+  .action(async (paths: string[], options: CommandOptions) => {
     const plan = await commandPlan(options);
-    process.exitCode = await offload(plan, options.dryRun ?? false);
+    process.exitCode = await free(plan, paths, options.dryRun ?? false);
   });
 cli
   .command(

@@ -17,9 +17,3 @@ stats_seconds = 30
 [logging]
 enabled = true
 retention_days = 30
-
-# Optional. `homekeep offload` moves files from this home-relative folder to the
-# destination, then deletes them locally. Backups skip the folder.
-# [offload]
-# source = "Videos/to-offload"
-# destination = "my-drive:video-library"

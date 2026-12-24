@@ -2,7 +2,7 @@
 
 Back up selected home-directory files with their folder structure intact.
 
-Homekeep wraps `rclone copy`, using a TOML config instead of repeated commands. It copies new and changed files, retains destination-only files, and streams diagnostic output to your terminal and a per-run log. It does not create historical versions. Renamed and moved files are uploaded again and leave their old names at the destination, except in folders where Homekeep [follows moves](#following-moves). A separate `offload` command moves files you no longer want on this machine into a library folder on the same remote. Rsync support is deferred.
+Homekeep wraps `rclone copy`, using a TOML config instead of repeated commands. It copies new and changed files, retains destination-only files, and streams diagnostic output to your terminal and a per-run log. It does not create historical versions. Renamed and moved files are uploaded again and leave their old names at the destination, except in folders where Homekeep [follows moves](#following-moves). A separate `free` command deletes local files after verifying their backups. Rsync support is deferred.
 
 ## Requirements and setup
 
@@ -34,7 +34,7 @@ enabled = true
 retention_days = 30
 ```
 
-`destination` and a nonempty `paths` list are required; other fields default to the values above, except `exclude` defaults to an empty list. The optional `[offload]` table is described under [Offloading](#offloading). Unknown keys are rejected, including in nested tables. Numbers must be positive integers.
+`destination` and a nonempty `paths` list are required; other fields default to the values above, except `exclude` defaults to an empty list. Unknown keys are rejected, including in nested tables. Numbers must be positive integers.
 
 Each selected path is literal and relative to your home directory. The destination represents that same root: `~/logseq/graphs/note.md` becomes `my-drive:rclone-backup/my-device/logseq/graphs/note.md`. Duplicate or overlapping selections do not transfer files twice. Select `.` to include the whole home directory, subject to exclusions.
 
@@ -74,7 +74,7 @@ To use `homekeep` directly from fish or another shell, run `bun link` once in th
 /absolute/path/to/bun /absolute/path/to/homekeep/src/cli.ts plan
 ```
 
-Successful runs exit 0. Rclone failures retain its exit code; startup/configuration failures exit 1. Lock contention, including between a backup and an offload run, exits 75. SIGINT and SIGTERM cancellation exit 130 and 143 respectively; the child is stopped and reaped before releasing the lock. A child ignoring cancellation is killed after ten seconds. Homekeep reports when it starts stopping rclone and when the run is cancelled. Files that finished uploading are kept and skipped by the next backup; unfinished files restart from the beginning. Rclone performs its own transfer retries; Homekeep adds no retry loop.
+Successful runs exit 0. Rclone failures retain its exit code; startup/configuration failures exit 1. Lock contention, including between `backup` and `free`, exits 75. SIGINT and SIGTERM cancellation exit 130 and 143 respectively; the child is stopped and reaped before releasing the lock. A child ignoring cancellation is killed after ten seconds. Homekeep reports when it starts stopping rclone and when the run is cancelled. Files that finished uploading are kept and skipped by the next backup; unfinished files restart from the beginning. Rclone performs its own transfer retries; Homekeep adds no retry loop.
 
 ## Following moves
 
@@ -94,35 +94,22 @@ Each folder must be inside a selected path. Before copying, `backup` looks for f
 
 The record of known files is `known-files.json` in the state directory. Without it, moves are uploaded again until the next backup recreates it.
 
-## Offloading
+## Freeing local space
 
-`backup` never deletes anything, so files removed from this machine stay in the backup under their old names. `offload` is for files you are finished with locally: put them in one folder, then move the whole batch into a permanent library on the remote and free the local space.
-
-```toml
-[offload]
-source = "Videos/to-offload"
-destination = "my-drive:video-library"
-```
-
-Move files into the source folder, then run:
+`backup` never deletes anything, so you can remove a local file and keep its backup. `free` does this safely: it deletes only files whose backup is verified to be identical.
 
 ```sh
-homekeep offload --dry-run
-homekeep offload
+homekeep free --dry-run ~/Videos/meetings
+homekeep free ~/Videos/meetings ~/Videos/OBS/old.mp4
 ```
 
-`Videos/to-offload/talks/2026-12-22 intro.mp4` becomes `my-drive:video-library/talks/2026-12-22 intro.mp4`. Subfolders are optional and copied as they are; you can also rearrange the library on the remote later without uploading anything again. The command previews every file and asks once before changing anything. **It then permanently deletes each local file whose library copy it has verified; the library then holds your only copy.** Anything other than `y` or `yes`, including closed input, declines and exits 1. There is no option to skip the question.
+Give it files or folders inside the selected paths; relative paths start from the current directory. For each file, Homekeep compares the size and MD5 checksum stored at the destination with the local file, without downloading anything. It lists every file it would delete and asks once. After a `y` or `yes`, it reads the stored checksums again, skips anything that has changed, and **permanently deletes the local files. The backup is then your only copy.** Any other answer, including closed input, declines and exits 1. There is no option to skip the question.
 
-For each file, Homekeep:
+Files that are missing from the backup, differ from it, or have no stored checksum are kept and reported, and the command exits 1. Symlinks, special files, and folders are also kept. After moving files, run a backup before freeing them so their backups are at the new paths.
 
-1. Looks for a backup copy with the same size and MD5 checksum, so renamed and moved files still match. Google Drive stores these checksums; nothing is downloaded. Only the source's parent folder is searched (`Videos` above), so sort files from beside the source.
-2. Moves the match within the remote. If the file it backs up still exists locally, it is copied instead. A file without a match, such as an edited video, is uploaded.
-3. Reads the library file's size and checksum back from the remote and compares them with the local file.
-4. Deletes the local file, if it has not changed in the meantime. Emptied folders are kept for the next batch.
+A new local file at the same path as a deleted one replaces its backup, so avoid reusing generic names such as `output.mp4`. Files deleted locally can be rearranged at the destination at any time.
 
-A file is kept and reported if any step fails; the rest of the batch continues and the command exits 1. Running it again resumes, including files that were moved but not yet deleted. Existing library files are never replaced: a different file with the same name is skipped until you rename yours. The preview warns when a new name drops the date from the original, and when another identical backup copy would remain. Hidden files and symlinks are ignored.
-
-Backups always skip the source folder, so files waiting there are not uploaded again. A file moved there before its first backup is therefore not backed up until you offload it. The destination must use the same remote as the backup, without either containing the other. The remote must provide MD5 checksums, or files are kept. The lock is held while the question is open, so a scheduled backup starting then exits 75.
+The lock is held while the question is open, so a scheduled backup starting then exits 75.
 
 ## Logs and state
 
@@ -132,7 +119,7 @@ Logs contain timestamped lifecycle messages, selected scope, rclone diagnostics,
 
 Logs may contain private filenames and destination paths. Newly created state/log directories use mode 0700; logs and filter files use 0600. Existing parent permissions are not modified. No credential or environment dump is generated. Logging failures warn and allow the transfer to continue; they do not turn successful transfers into failures.
 
-Offload runs write the same kind of log, listing each file deleted locally. Recognized Homekeep log files older than `retention_days` are removed when a backup or its dry run starts. Other files and symlinks are retained. Set `[logging] enabled = false` to disable file logging and retention; terminal output remains. State still holds a lock and a temporary filter file. Normal cleanup removes the filter; a hard crash can leave a `run-*` directory, which can be removed after confirming no backup is running. Never unlink `backup.lock` to clear contention: the persistent file is harmless, and kernel ownership is released when its holder exits.
+`free` writes the same kind of log, listing each deleted file. Recognized Homekeep log files older than `retention_days` are removed when a backup or its dry run starts. Other files and symlinks are retained. Set `[logging] enabled = false` to disable file logging and retention; terminal output remains. State still holds a lock and a temporary filter file. Normal cleanup removes the filter; a hard crash can leave a `run-*` directory, which can be removed after confirming no backup is running. Never unlink `backup.lock` to clear contention: the persistent file is harmless, and kernel ownership is released when its holder exits.
 
 Logs are diagnostic evidence; an interrupted run or missing final summary is not proof of successful backup. Use rclone's own tools for checking or restoring destination contents.
 

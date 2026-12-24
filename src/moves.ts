@@ -45,6 +45,17 @@ export async function writeRecord(plan: Plan, files: Iterable<string>) {
   await rename(temporary, path);
 }
 
+// Deleting a backed-up file is not a move, even if it returns before the next backup.
+export async function forgetFiles(plan: Plan, files: string[]) {
+  const known = await readRecord(plan);
+  const deleted = new Set(files);
+  if (known)
+    await writeRecord(
+      plan,
+      known.filter((path) => !deleted.has(path)),
+    );
+}
+
 const isGone = (path: string) =>
   lstat(path).then(
     () => false,
