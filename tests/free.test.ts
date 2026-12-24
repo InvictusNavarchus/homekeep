@@ -75,6 +75,14 @@ test("dry run, a refusal, and closed input delete nothing", async () => {
   }
 });
 
+test("an empty path is rejected instead of meaning the current folder", async () => {
+  const f = await backedUp({ "a.mp4": "video" });
+  const result = await free(f, ["a.mp4", ""], { input: "y\n", cwd: f.videos });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain("Paths must not be empty");
+  expect(await tree(f.videos)).toEqual(["a.mp4"]);
+});
+
 test("files without an identical backup at the same path are kept", async () => {
   const f = await backedUp({
     "fine.mp4": "fine",

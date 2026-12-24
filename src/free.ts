@@ -28,6 +28,8 @@ function formatSize(bytes: number): string {
 async function resolveTargets(plan: Plan, paths: string[]): Promise<string[]> {
   const targets: string[] = [];
   for (const path of paths) {
+    // resolve("") is the current directory, so an unset shell variable would select it.
+    if (!path) throw new Error("Paths must not be empty");
     const absolute = resolve(path);
     if ((await lstat(absolute)).isSymbolicLink())
       throw new Error(`Symlinks are not backed up: ${path}`);
