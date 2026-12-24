@@ -130,9 +130,9 @@ function describe(ready: Verified[], kept: Kept[], log: RunLog) {
 }
 
 // Videos in the configured folders whose audio was not extracted beside them.
-async function withoutAudio(plan: Plan, ready: Verified[]) {
-  const missing: Verified[] = [];
-  for (const file of ready) {
+async function withoutAudio(plan: Plan, files: LocalFile[]) {
+  const missing: LocalFile[] = [];
+  for (const file of files) {
     if (
       !video.test(file.path) ||
       !plan.expectAudio.some((folder) =>
@@ -198,6 +198,19 @@ export async function free(
   try {
     if (log.path) log.write(`Log: ${log.path}`);
     const found = await scan(plan, targets);
+    // Shown before the slow check, so there is no wait to learn about it.
+    const silent = await withoutAudio(plan, found.files);
+    if (silent.length) {
+      log.write(
+        `WARNING: no .m4a audio beside ${silent.length} video(s):`,
+        "stderr",
+      );
+      for (const file of silent) log.write(`  ${file.path}`, "stderr");
+      log.write(
+        "Extract it first if you want to keep the audio on this machine.",
+        "stderr",
+      );
+    }
     const total = found.files.reduce((sum, file) => sum + file.size, 0);
     log.write(
       `Checking ${found.files.length} file(s), ${formatSize(total)}, against ${plan.config.destination}`,
@@ -207,19 +220,13 @@ export async function free(
     const { ready } = checked;
     const kept = [...found.kept, ...checked.kept];
     describe(ready, kept, log);
-    // Last before the question, and never shortened, so it cannot be missed.
-    const silent = await withoutAudio(plan, ready);
-    if (silent.length) {
+    // The list above may have scrolled away, or audio been extracted since.
+    const unextracted = (await withoutAudio(plan, ready)).length;
+    if (unextracted)
       log.write(
-        `WARNING: no .m4a audio beside ${silent.length} of these video(s):`,
+        `WARNING: ${unextracted} of the videos to delete still have no .m4a audio, as listed at the start.`,
         "stderr",
       );
-      for (const file of silent) log.write(`  ${file.path}`, "stderr");
-      log.write(
-        "Extract it first if you want to keep the audio on this machine.",
-        "stderr",
-      );
-    }
     const size = formatSize(ready.reduce((sum, file) => sum + file.size, 0));
     if (dryRun) {
       log.write(

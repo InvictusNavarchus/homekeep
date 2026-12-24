@@ -148,7 +148,7 @@ For recordings where you keep only the audio locally, list their folders:
 expect_audio = ["Videos/meetings"]
 ```
 
-Before asking, and in a dry run, `free` then lists every video it would delete there (`.mp4`, `.mkv`, `.mov`, `.webm`) that has no non-empty `.m4a` with the same name beside it. This is only a warning: you can still answer `y`, and the audio's contents are not checked. The folders must be inside a selected folder but do not have to exist.
+`free` then starts by listing every video you gave it there (`.mp4`, `.mkv`, `.mov`, `.webm`) that has no non-empty `.m4a` with the same name beside it. The list appears before the slower comparison with the backup, so you can cancel right away, and a reminder with the count precedes the question. This is only a warning: you can still answer `y`, and the audio's contents are not checked. The folders must be inside a selected folder but do not have to exist.
 
 The lock is held while the question is open, so a scheduled backup starting then exits 75.
 

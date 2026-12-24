@@ -205,7 +205,7 @@ test("paths outside the backup, links, and individually configured files are pro
   expect((await run(f, ["free"])).code).toBe(1);
 });
 
-test("videos without audio beside them are all listed before the question", async () => {
+test("videos without audio beside them are all listed before the backup is checked", async () => {
   const many = Array.from({ length: 25 }, (_, i) => `meetings/many/${i}.mp4`);
   const f = await backedUp(
     {
@@ -221,7 +221,13 @@ test("videos without audio beside them are all listed before the question", asyn
     { expect_audio: ["Videos/meetings", "Videos/removed"] },
   );
   await put(join(f.videos, "meetings/new.mp4"), "not backed up");
-  const expected = [...many, "meetings/empty.MKV"]
+  const unreachable = await free(f, ["Videos"], {
+    env: await wrapRclone(f, "process.exit(1);"),
+  });
+  expect(unreachable.stderr).toMatch(
+    /no \.m4a audio beside 27[\s\S]*Free failed/,
+  );
+  const expected = [...many, "meetings/empty.MKV", "meetings/new.mp4"]
     .map((name) => `  Videos/${name}`)
     .sort();
   for (const [args, input] of [
@@ -230,12 +236,13 @@ test("videos without audio beside them are all listed before the question", asyn
     [[], "y\n"],
   ] as const) {
     const result = await free(f, ["Videos", ...args], { input });
-    const [, warning = ""] = result.stderr.split("WARNING: ");
-    expect(warning).toStartWith("no .m4a audio beside 26 of these video(s):");
+    const [, warning = "", reminder] = result.stderr.split("WARNING: ");
+    expect(warning).toStartWith("no .m4a audio beside 27 video(s):");
+    expect(reminder).toStartWith("26 of the videos to delete still have no");
     expect(
       warning
         .split("\n")
-        .filter((line) => line.includes("Videos/"))
+        .filter((line) => line.includes("  Videos/") && !line.includes("KEPT"))
         .map((line) => line.slice(line.indexOf("  Videos/")))
         .sort(),
     ).toEqual(expected);
