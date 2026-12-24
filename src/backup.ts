@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Plan } from "./config.ts";
 import { acquireLock } from "./lock.ts";
 import { pruneLogs, RunLog } from "./log.ts";
+import { followMoves, writeRecord } from "./moves.ts";
 import { relayOutput } from "./output.ts";
 import { copyArgs, filters } from "./rclone.ts";
 
@@ -13,6 +14,7 @@ export async function backup(plan: Plan, dryRun: boolean): Promise<number> {
   let temporary: string | undefined;
   let child: ReturnType<typeof Bun.spawn> | undefined;
   let signal: "SIGINT" | "SIGTERM" | undefined;
+  const following = new AbortController();
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const stop = (received: "SIGINT" | "SIGTERM") => {
     if (!signal && child?.exitCode === null)
@@ -21,6 +23,7 @@ export async function backup(plan: Plan, dryRun: boolean): Promise<number> {
         "stderr",
       );
     signal ??= received;
+    following.abort();
     child?.kill(received);
     killTimer ??= setTimeout(() => child?.kill("SIGKILL"), 10_000);
   };
@@ -49,8 +52,25 @@ export async function backup(plan: Plan, dryRun: boolean): Promise<number> {
     temporary = await mkdtemp(join(plan.state, "run-"));
     const filterPath = join(temporary, "filters");
     await writeFile(filterPath, filters(plan), { mode: 0o600 });
+    let files: string[] | undefined;
+    if (plan.followMoves.length)
+      try {
+        files = await followMoves(
+          plan,
+          temporary,
+          dryRun,
+          log,
+          following.signal,
+        );
+      } catch (error) {
+        if (!signal)
+          log.write(
+            `Warning: could not follow moves; moved files are uploaded again and their old copies stay. ${error instanceof Error ? error.message : "unexpected error"}`,
+            "stderr",
+          );
+      }
     if (signal) {
-      log.write(`Cancelled (${signal}) before rclone started.`, "stderr");
+      log.write(`Cancelled (${signal}) before copying started.`, "stderr");
       return signal === "SIGINT" ? 130 : 143;
     }
     const proc = Bun.spawn(["rclone", ...copyArgs(plan, filterPath, dryRun)], {
@@ -74,6 +94,13 @@ export async function backup(plan: Plan, dryRun: boolean): Promise<number> {
         );
       return signal === "SIGINT" ? 130 : 143;
     }
+    if (code === 0 && !dryRun && files)
+      await writeRecord(plan, files).catch(() =>
+        log.write(
+          "Warning: could not record backed-up files; later moves may be uploaded again.",
+          "stderr",
+        ),
+      );
     const summary = stats
       ? `; transfers=${stats.transfers}; checks=${stats.checks}; bytes=${stats.bytes}`
       : "; statistics unavailable";

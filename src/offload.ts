@@ -1,22 +1,14 @@
-import { createReadStream } from "node:fs";
 import { lstat, readdir, unlink } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
-import { z } from "zod";
 import { inside, type Plan } from "./config.ts";
+import { type Hashed, hashFile, identity } from "./files.ts";
 import { acquireLock } from "./lock.ts";
 import { RunLog } from "./log.ts";
 import { relayOutput } from "./output.ts";
+import { type Entry, list, remoteJoin } from "./rclone.ts";
 
-// Hashes is absent when a backend has no stored checksum for a file.
-const entrySchema = z.object({
-  Path: z.string(),
-  Size: z.number(),
-  Hashes: z.object({ md5: z.string().optional() }).nullish(),
-});
-type Entry = z.infer<typeof entrySchema>;
 type LocalFile = { path: string; absolute: string; size: number };
-type Hashed = { md5: string; identity: string };
 type Item = LocalFile & { hashed?: Hashed; warnings: string[] } & (
     | { action: "move" | "copy"; from: string }
     | { action: "upload" }
@@ -26,12 +18,6 @@ type Item = LocalFile & { hashed?: Hashed; warnings: string[] } & (
 
 const dateInName = /\d{4}-?\d{2}-?\d{2}(?:[ _T-]\d{2}[-.:]?\d{2}[-.:]?\d{2})?/;
 
-export function remoteJoin(root: string, path: string): string {
-  return root.endsWith(":") || root.endsWith("/")
-    ? `${root}${path}`
-    : `${root}/${path}`;
-}
-
 function formatSize(bytes: number): string {
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   let unit = 0;
@@ -40,21 +26,6 @@ function formatSize(bytes: number): string {
     unit++;
   }
   return `${unit ? bytes.toFixed(1) : bytes} ${units[unit]}`;
-}
-
-async function identity(path: string): Promise<string> {
-  const stat = await lstat(path, { bigint: true });
-  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}`;
-}
-
-async function hashFile(path: string, signal: AbortSignal): Promise<Hashed> {
-  const before = await identity(path);
-  const hasher = new Bun.CryptoHasher("md5");
-  for await (const chunk of createReadStream(path, { signal }))
-    hasher.update(chunk);
-  if ((await identity(path)) !== before)
-    throw new Error("file changed while it was being read");
-  return { md5: hasher.digest("hex"), identity: before };
 }
 
 async function scan(root: string) {
@@ -80,46 +51,6 @@ async function scan(root: string) {
   return { files, skipped };
 }
 
-async function list(
-  root: string,
-  signal: AbortSignal,
-  only?: string[],
-): Promise<Entry[]> {
-  signal.throwIfAborted();
-  const child = Bun.spawn(
-    [
-      "rclone",
-      "lsjson",
-      root,
-      "--recursive",
-      "--files-only",
-      "--hash-type",
-      "md5",
-      "--no-mimetype",
-      ...(only ? ["--files-from-raw", "-"] : []),
-    ],
-    {
-      stdin: only ? new TextEncoder().encode(`${only.join("\n")}\n`) : "ignore",
-      stdout: "pipe",
-      stderr: "pipe",
-      signal,
-    },
-  );
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  signal.throwIfAborted();
-  // rclone's documented "directory not found": nothing has been stored there yet.
-  if (code === 3) return [];
-  if (code !== 0)
-    throw new Error(
-      `Cannot list ${root} (rclone exit ${code}): ${stderr.trim()}`,
-    );
-  return z.array(entrySchema).parse(JSON.parse(stdout));
-}
-
 const matches = (entry: Entry, file: LocalFile, hashed: Hashed) =>
   entry.Size === file.size && entry.Hashes?.md5 === hashed.md5;
 
@@ -139,11 +70,7 @@ async function prepare(
         : plan.config.destination,
       signal,
     ),
-    list(
-      target.destination,
-      signal,
-      files.map((file) => file.path),
-    ),
+    list(target.destination, signal, { only: files.map((file) => file.path) }),
   ]);
   const claimed = new Set<Entry>();
   const items: Item[] = [];
@@ -311,7 +238,7 @@ async function offloadItem(
   const hashed = item.hashed ?? (await hashFile(item.absolute, signal));
   if (item.action !== "stored")
     await transfer(item, remoteJoin(root, item.path), plan, log, signal);
-  const stored = await list(root, signal, [item.path]);
+  const stored = await list(root, signal, { only: [item.path] });
   if (!stored.length) throw new Error("not found in the library");
   if (!stored.every((entry) => matches(entry, item, hashed)))
     throw new Error("the library copy does not match this file");

@@ -5,6 +5,10 @@ paths = ["Documents", "logseq/graphs", "backup-phone"]
 # Native rclone patterns, relative to your home directory.
 exclude = ["**/node_modules/**", "**/__pycache__/**"]
 
+# Folders inside the paths above where moved or renamed files are moved at the
+# destination too, instead of being uploaded again.
+# follow_moves = ["Videos"]
+
 [rclone]
 transfers = 4
 checkers = 8

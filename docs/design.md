@@ -6,7 +6,7 @@ Status: initial CLI implemented. Service examples are provided separately; no se
 
 Homekeep backs up selected files and directories beneath the user's home directory while preserving their relative paths at a configured destination. It makes repeated rclone commands easier to configure, inspect, run, and eventually schedule.
 
-The first implementation supports rclone and Google Drive through an existing rclone remote. It uses `rclone copy`: new and changed files are copied, identical files are skipped, and destination files absent from the source are retained. Changed source files can replace destination copies. Renames can leave the old remote name behind.
+The first implementation supports rclone and Google Drive through an existing rclone remote. It uses `rclone copy`: new and changed files are copied, identical files are skipped, and destination files absent from the source are retained. Changed source files can replace destination copies. Renames leave the old remote name behind, except in folders listed in `follow_moves`.
 
 Version history is outside this tool's scope. The user already uses Git, chezmoi, and Google Docs/Sheets history where needed. Homekeep does not add snapshots, version retention, remote deletion, or a restore interface. The offload command moves files within the remote but never deletes their only remote copy.
 
@@ -140,6 +140,15 @@ Use a process-held lock shared by manual and scheduled invocations. Acquire it b
 Preserve failure semantics: rclone failure must produce a nonzero Homekeep exit status, including partial transfers. Report cancellation separately and terminate/reap the rclone child before normal cleanup. A hard crash may leave no final log summary; its absence is not success.
 
 Rclone owns transfer retries. Do not introduce an unbounded application retry loop.
+
+## Following moves
+
+`rclone copy` cannot follow a rename, and `--track-renames` works only with `sync`, which would also delete backups of files removed locally. Homekeep instead repeats moves at the destination before the copy, for opted-in folders.
+
+- Matching contents alone do not prove a move. A user who deletes a file locally and later downloads it again would have its backup pulled out of its folder. Require the old path to have been present at the last successful backup, using a small local record.
+- Keep old paths in the record until a backup succeeds, so an interrupted or offline run can still recognize its moves.
+- Move files that keep their name in one rclone process per folder pair, and never run these processes concurrently: Google Drive permits duplicate folder names, so parallel creation could split a folder.
+- Following moves is an optimization. Any failure falls back to a normal copy and must not fail the backup.
 
 ## Offloading
 

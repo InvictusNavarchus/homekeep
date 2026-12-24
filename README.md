@@ -2,7 +2,7 @@
 
 Back up selected home-directory files with their folder structure intact.
 
-Homekeep wraps `rclone copy`, using a TOML config instead of repeated commands. It copies new and changed files, retains destination-only files, and streams diagnostic output to your terminal and a per-run log. It does not create historical versions. Renames can leave old names at the destination. A separate `offload` command moves files you no longer want on this machine into a library folder on the same remote. Rsync support is deferred.
+Homekeep wraps `rclone copy`, using a TOML config instead of repeated commands. It copies new and changed files, retains destination-only files, and streams diagnostic output to your terminal and a per-run log. It does not create historical versions. Renamed and moved files are uploaded again and leave their old names at the destination, except in folders where Homekeep [follows moves](#following-moves). A separate `offload` command moves files you no longer want on this machine into a library folder on the same remote. Rsync support is deferred.
 
 ## Requirements and setup
 
@@ -22,6 +22,7 @@ Edit the copied configuration before running a backup. Keep your personal config
 destination = "my-drive:rclone-backup/my-device"
 paths = ["Documents", "logseq/graphs", "backup-phone"]
 exclude = ["**/node_modules/**", "**/__pycache__/**"]
+follow_moves = []
 
 [rclone]
 transfers = 4
@@ -74,6 +75,24 @@ To use `homekeep` directly from fish or another shell, run `bun link` once in th
 ```
 
 Successful runs exit 0. Rclone failures retain its exit code; startup/configuration failures exit 1. Lock contention, including between a backup and an offload run, exits 75. SIGINT and SIGTERM cancellation exit 130 and 143 respectively; the child is stopped and reaped before releasing the lock. A child ignoring cancellation is killed after ten seconds. Homekeep reports when it starts stopping rclone and when the run is cancelled. Files that finished uploading are kept and skipped by the next backup; unfinished files restart from the beginning. Rclone performs its own transfer retries; Homekeep adds no retry loop.
+
+## Following moves
+
+Large files are often backed up before you have organized them. List folders where moving or renaming a file locally should move its backup too, instead of uploading it again:
+
+```toml
+follow_moves = ["Videos"]
+```
+
+Each folder must be inside a selected path. Before copying, `backup` looks for files whose old path disappeared since the last successful backup and finds them at their new path by size and MD5 checksum. Google Drive stores these checksums, so nothing is downloaded, and the remote is only listed when a file has disappeared. `backup --dry-run` shows the moves; rclone's own preview after it still lists those files as copies.
+
+- The first backup after enabling this only records which files exist. Moves are followed from the next one on.
+- Deleting a local file never changes its backup. If you later put the same file back somewhere else, after a backup has run in between, it is uploaded as a new file and the existing backup stays in its folder.
+- Files edited as well as moved, empty files, and moves into or out of the listed folders are copied as usual.
+- If following a move fails, the backup continues, uploads the file, and may leave the old copy behind.
+- Emptied folders can remain at the destination.
+
+The record of known files is `known-files.json` in the state directory. Without it, moves are uploaded again until the next backup recreates it.
 
 ## Offloading
 

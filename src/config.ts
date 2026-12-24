@@ -28,6 +28,7 @@ export const configSchema = z.strictObject({
   destination,
   paths: z.array(line).min(1),
   exclude: z.array(line).default([]),
+  follow_moves: z.array(line).default([]),
   rclone: z
     .strictObject({
       transfers: z.number().int().positive().default(4),
@@ -50,6 +51,8 @@ export type Plan = {
   home: string;
   state: string;
   selections: Selection[];
+  // Home-relative folders, none inside another.
+  followMoves: string[];
   // Source is home-relative and may not exist yet.
   offload?: { source: string; destination: string };
 };
@@ -189,6 +192,21 @@ async function resolveOffload(
   };
 }
 
+async function resolveLocal(path: string, home: string): Promise<Selection> {
+  checkLiteral(path);
+  const absolute = resolve(home, path);
+  const canonical = await realpath(absolute);
+  if (!inside(home, canonical))
+    throw new Error(`Selected path escapes home: ${path}`);
+  // rclone does not follow symlinks, including a symlink in a selected parent path.
+  if (canonical !== absolute)
+    throw new Error(`Selected path traverses a symlink: ${path}`);
+  const stat = await lstat(absolute);
+  if (!stat.isFile() && !stat.isDirectory())
+    throw new Error(`Unsupported source type: ${path}`);
+  return { path: relative(home, absolute), directory: stat.isDirectory() };
+}
+
 export async function loadPlan(
   configPath: string,
   home: string,
@@ -213,21 +231,8 @@ export async function loadPlan(
   state = await canonicalPath(resolve(state));
   await checkDestination(config.destination, "destination", home);
   const selections: Selection[] = [];
-  for (const path of new Set(config.paths)) {
-    checkLiteral(path);
-    const absolute = resolve(home, path);
-    const canonical = await realpath(absolute);
-    if (!inside(home, canonical))
-      throw new Error(`Selected path escapes home: ${path}`);
-    // rclone does not follow symlinks, including a symlink in a selected parent path.
-    if (canonical !== absolute)
-      throw new Error(`Selected path traverses a symlink: ${path}`);
-    const stat = await lstat(absolute);
-    if (!stat.isFile() && !stat.isDirectory())
-      throw new Error(`Unsupported source type: ${path}`);
-    const normalized = relative(home, absolute);
-    selections.push({ path: normalized, directory: stat.isDirectory() });
-  }
+  for (const path of new Set(config.paths))
+    selections.push(await resolveLocal(path, home));
   const offload =
     config.offload &&
     (await resolveOffload(
@@ -237,5 +242,26 @@ export async function loadPlan(
       home,
       state,
     ));
-  return { config, home, state, selections, offload };
+  const followed: string[] = [];
+  for (const path of config.follow_moves) {
+    const folder = await resolveLocal(path, home);
+    if (
+      !folder.directory ||
+      !selections.some(
+        (item) =>
+          item.directory &&
+          inside(resolve(home, item.path), resolve(home, folder.path)),
+      )
+    )
+      throw new Error(`follow_moves must name a backed-up folder: ${path}`);
+    followed.push(folder.path);
+  }
+  const followMoves = [...new Set(followed)].filter(
+    (path) =>
+      !followed.some(
+        (other) =>
+          other !== path && inside(resolve(home, other), resolve(home, path)),
+      ),
+  );
+  return { config, home, state, selections, followMoves, offload };
 }

@@ -69,6 +69,10 @@ cli
       console.log(
         `${selection.path || "."} -> ${plan.config.destination.replace(/\/$/, "")}/${selection.path}`,
       );
+    if (plan.followMoves.length)
+      console.log(
+        `Following moves in: ${plan.followMoves.map((path) => path || ".").join(", ")}`,
+      );
     if (plan.offload)
       console.log(
         `Offload: ${plan.offload.source} -> ${plan.offload.destination}`,
