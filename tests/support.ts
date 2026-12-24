@@ -74,7 +74,7 @@ export async function run(
   options: { input?: string; env?: NodeJS.ProcessEnv; cwd?: string } = {},
 ) {
   const child = Bun.spawn(
-    [process.execPath, cli, ...args, "--config", f.config],
+    [process.execPath, cli, "--config", f.config, ...args],
     {
       env: options.env ?? f.env,
       cwd: options.cwd ?? f.home,

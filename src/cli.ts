@@ -128,8 +128,16 @@ try {
   const { dryRun } = cli.options;
   if (cli.matchedCommand && dryRun !== undefined && typeof dryRun !== "boolean")
     throw new Error("--dry-run does not take a value");
+  // cac sets arguments after "--" aside without passing them on or checking them.
+  cli.args = [...cli.args, ...cli.options["--"]];
+  // cac accepts this global option with every command, but then ignores it.
+  if (cli.matchedCommand && cli.options.version)
+    throw new Error("--version cannot be used with a command");
   if (!cli.matchedCommand && !cli.options.help && !cli.options.version) {
     if (cli.args.length) throw new Error(`Unknown command: ${cli.args[0]}`);
+    // cac checks options only once a command matches.
+    if (argv.length > 2)
+      throw new Error("No command given; see homekeep --help");
     cli.outputHelp();
   } else await cli.runMatchedCommand();
 } catch (error) {
