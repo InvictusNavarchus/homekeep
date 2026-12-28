@@ -137,6 +137,11 @@ try {
   // cac accepts this global option with every command, but then ignores it.
   if (cli.matchedCommand && cli.options.version)
     throw new Error("--version cannot be used with a command");
+  // cac's own error does not say that nothing happened, which matters here.
+  if (cli.matchedCommandName === "free" && !cli.args.length)
+    throw new Error(
+      "No paths given; nothing was deleted. Name the files or folders to free, for example:\n  homekeep free --dry-run ~/Videos/meetings",
+    );
   if (!cli.matchedCommand && !cli.options.help && !cli.options.version) {
     if (cli.args.length) throw new Error(`Unknown command: ${cli.args[0]}`);
     // cac checks options only once a command matches.

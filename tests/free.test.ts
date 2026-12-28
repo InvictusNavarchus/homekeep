@@ -78,6 +78,17 @@ test("dry run, a refusal, and closed input delete nothing", async () => {
   }
 });
 
+test("no paths deletes nothing and says so", async () => {
+  const f = await backedUp({ "a.mp4": "video" });
+  for (const args of [[], ["--dry-run"], ["--"]]) {
+    const result = await free(f, args, { input: "y\n", cwd: f.videos });
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("No paths given; nothing was deleted");
+  }
+  expect((await free(f, ["--help"])).code).toBe(0);
+  expect(await tree(f.videos)).toEqual(["a.mp4"]);
+});
+
 test("an empty path is rejected instead of meaning the current folder", async () => {
   const f = await backedUp({ "a.mp4": "video" });
   const result = await free(f, ["a.mp4", ""], { input: "y\n", cwd: f.videos });
@@ -202,7 +213,6 @@ test("paths outside the backup, links, and individually configured files are pro
     "named in the configured paths",
   );
   expect(await readFile(join(f.videos, "a.mp4"), "utf8")).toBe("video");
-  expect((await run(f, ["free"])).code).toBe(1);
 });
 
 test("videos without audio beside them are all listed before the backup is checked", async () => {
