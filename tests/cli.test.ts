@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { cli, fixture, put, run, tree } from "./support.ts";
 
@@ -22,9 +23,62 @@ test("--dry-run does not consume the argument after it", async () => {
     expect(result.stdout).toContain("Dry run completed; 2 file(s)");
   }
   expect(await tree(f.videos)).toEqual(["a.mp4", "b.mp4"]);
-  const extra = await run(f, ["backup", "--dry-run", "extra"]);
-  expect(extra.code).toBe(1);
-  expect(extra.stderr).toContain("Unused args: `extra`");
+  await put(join(f.home, "extra"), "preview");
+  const preview = await run(f, ["backup", "--dry-run", "extra"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stdout + preview.stderr).toContain("Selections: extra;");
+  expect(await tree(f.remote)).toEqual(["Videos/a.mp4", "Videos/b.mp4"]);
+});
+
+test("plan and backup replace selections for one run and keep home-relative paths", async () => {
+  const f = await fixture({
+    exclude: ["**/skip/**"],
+    expect_audio: ["Videos/meetings"],
+  });
+  const cwd = join(f.home, "Other folder");
+  await put(join(cwd, "notes"), "text");
+  await put(join(cwd, "skip/private"), "excluded");
+  await put(join(f.videos, "one"), "one");
+  await put(join(f.videos, "two"), "two");
+  const plan = await run(f, ["plan", "."], { cwd });
+  expect(plan.code).toBe(0);
+  expect(plan.stdout).toContain(`Other folder -> ${f.remote}/Other folder`);
+  expect(plan.stdout).not.toContain("Videos");
+  expect(
+    (await run(f, ["backup", ".", join(f.videos, "one")], { cwd })).code,
+  ).toBe(0);
+  expect(await tree(f.remote)).toEqual(["Other folder/notes", "Videos/one"]);
+  expect((await run(f, ["backup"])).code).toBe(0);
+  expect(await tree(f.stored)).toEqual(["one", "two"]);
+});
+
+test("only complete tracked selections update move history", async () => {
+  const f = await withVideos();
+  const record = Bun.file(join(f.state, "known-files.json"));
+  expect((await run(f, ["backup", f.videos])).code).toBe(0);
+  const before = await record.text();
+  await put(join(f.videos, "meetings/new"), "new");
+  expect((await run(f, ["backup", "./meetings"], { cwd: f.videos })).code).toBe(
+    0,
+  );
+  expect(await record.text()).toBe(before);
+  expect(await tree(f.stored)).toEqual(["a.mp4", "b.mp4", "meetings/new"]);
+});
+
+test("invalid targets abort the whole backup before copying", async () => {
+  const f = await withVideos();
+  await symlink(f.videos, join(f.home, "link"));
+  for (const path of [
+    "",
+    f.remote,
+    "../remote",
+    "link/a.mp4",
+    "missing",
+    "bad\nname",
+  ]) {
+    expect((await run(f, ["backup", "Videos", path])).code).toBe(1);
+  }
+  expect(await tree(f.remote)).toEqual([]);
 });
 
 test("--dry-run with a value is rejected instead of running for real", async () => {
@@ -41,7 +95,7 @@ test("arguments after -- are used or rejected, never dropped", async () => {
   const f = await withVideos();
   const extra = await run(f, ["backup", "--", "--dry-run"]);
   expect(extra.code).toBe(1);
-  expect(extra.stderr).toContain("Unused args: `--dry-run`");
+  expect(extra.stderr).toContain(join(f.home, "--dry-run"));
   expect(await tree(f.stored)).toEqual([]);
 
   await put(join(f.videos, "-w.mp4"), "dash");

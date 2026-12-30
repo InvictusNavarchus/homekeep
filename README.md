@@ -146,6 +146,24 @@ The config defaults to `$XDG_CONFIG_HOME/homekeep/config.toml`, or `~/.config/ho
 
 Use `homekeep plan --config /absolute/path/to/config.toml` or `homekeep backup --config /absolute/path/to/config.toml` to use another config. Run either command with `--help` for its options.
 
+### Back up specific files or folders once
+
+Pass one or more paths to `plan` or `backup` to replace the configured selection for that run. Paths can include files and folders outside the configured list, anywhere under your home directory.
+
+```sh
+homekeep plan ~/Videos
+homekeep backup ~/Videos --dry-run
+homekeep backup ~/Videos
+homekeep backup .
+homekeep backup ./meetings ~/Music
+```
+
+Relative arguments start in your current directory. On the command line, `.` selects that directory. In the config, `paths = ["."]` selects your entire home directory. Homekeep keeps the home-relative layout at the destination and applies the usual exclusions and symlink restrictions.
+
+Move tracking runs only when the selection covers every folder in `follow_moves`. A narrower backup copies renamed files and leaves the previous copies and move history in place.
+
+With no path arguments, Homekeep uses the configured selection as usual. Scheduled runs and the paths eligible for `free` stay unchanged.
+
 ### Tune a single run
 
 ```sh

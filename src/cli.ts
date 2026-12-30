@@ -16,12 +16,13 @@ type CommandOptions = {
   statsSeconds?: unknown;
 };
 
-async function commandPlan(options: CommandOptions) {
+async function commandPlan(options: CommandOptions, targets: string[] = []) {
   const paths = locations();
   const plan = await loadPlan(
     options.config ?? paths.config,
     paths.home,
     paths.state,
+    targets,
   );
   const overrides: Partial<typeof plan.config.rclone> = {};
   for (const [flag, key, value] of [
@@ -53,12 +54,15 @@ cli.option(
   "Configuration file (default: XDG config directory)",
 );
 cli
-  .command("plan", "Show configuration, mappings, and rclone filters")
+  .command(
+    "plan [...paths]",
+    "Show mappings and filters for given or configured paths",
+  )
   .option("--transfers <number>", "Override simultaneous file transfers")
   .option("--checkers <number>", "Override parallel file checks")
   .option("--stats-seconds <number>", "Override statistics interval in seconds")
-  .action(async (options: CommandOptions) => {
-    const plan = await commandPlan(options);
+  .action(async (paths: string[], options: CommandOptions) => {
+    const plan = await commandPlan(options, paths);
     console.log(
       `Source: ${plan.home}\nDestination: ${plan.config.destination}\nState: ${plan.state}`,
     );
@@ -80,13 +84,13 @@ cli
     console.log(`\nFilters:\n${filters(plan)}`);
   });
 cli
-  .command("backup", "Copy selected files and record the outcome")
+  .command("backup [...paths]", "Copy given paths or the configured selection")
   .option("--transfers <number>", "Override simultaneous file transfers")
   .option("--checkers <number>", "Override parallel file checks")
   .option("--stats-seconds <number>", "Override statistics interval in seconds")
   .option("--dry-run", "Preview changes without copying")
-  .action(async (options: CommandOptions) => {
-    const plan = await commandPlan(options);
+  .action(async (paths: string[], options: CommandOptions) => {
+    const plan = await commandPlan(options, paths);
     process.exitCode = await backup(plan, options.dryRun ?? false);
   });
 cli

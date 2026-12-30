@@ -158,6 +158,7 @@ export async function loadPlan(
   configPath: string,
   home: string,
   state: string,
+  targets: string[] = [],
 ): Promise<Plan> {
   let raw: unknown;
   try {
@@ -177,20 +178,32 @@ export async function loadPlan(
   home = await realpath(home);
   state = await canonicalPath(resolve(state));
   await checkDestination(config.destination, "destination", home);
+  if (targets.length) {
+    config.paths = targets.map((target) => {
+      if (!target) throw new Error("Paths must not be empty");
+      const absolute = resolve(target);
+      if (!inside(home, absolute))
+        throw new Error(`Selected path escapes home: ${target}`);
+      const path = relative(home, absolute) || ".";
+      if (!line.safeParse(path).success)
+        throw new Error("Selected path contains control characters");
+      return path;
+    });
+  }
   const selections: Selection[] = [];
   for (const path of new Set(config.paths))
     selections.push(await resolveLocal(path, home));
+  const covers = (path: string) =>
+    selections.some(
+      (item) =>
+        item.directory && inside(resolve(home, item.path), resolve(home, path)),
+    );
+  // A partial listing would replace the shared record for all tracked folders.
+  const trackMoves = !targets.length || config.follow_moves.every(covers);
   const followed: string[] = [];
-  for (const path of config.follow_moves) {
+  for (const path of trackMoves ? config.follow_moves : []) {
     const folder = await resolveLocal(path, home);
-    if (
-      !folder.directory ||
-      !selections.some(
-        (item) =>
-          item.directory &&
-          inside(resolve(home, item.path), resolve(home, folder.path)),
-      )
-    )
+    if (!folder.directory || !covers(folder.path))
       throw new Error(`follow_moves must name a backed-up folder: ${path}`);
     followed.push(folder.path);
   }
@@ -203,16 +216,16 @@ export async function loadPlan(
   );
   // These only affect a warning, so a folder that was emptied and removed must
   // not stop backups.
-  const expectAudio = config.expect_audio.map((path) => {
-    checkLiteral(path);
-    const absolute = resolve(home, path);
-    if (
-      !selections.some(
-        (item) => item.directory && inside(resolve(home, item.path), absolute),
-      )
-    )
-      throw new Error(`expect_audio must be inside a selected folder: ${path}`);
-    return relative(home, absolute);
-  });
+  const expectAudio = config.expect_audio
+    .filter((path) => !targets.length || covers(path))
+    .map((path) => {
+      checkLiteral(path);
+      const absolute = resolve(home, path);
+      if (!covers(path))
+        throw new Error(
+          `expect_audio must be inside a selected folder: ${path}`,
+        );
+      return relative(home, absolute);
+    });
   return { config, home, state, selections, followMoves, expectAudio };
 }
